@@ -141,7 +141,8 @@ function j2_team_txt(array $j): array {
     $n = j2_headcount($j);
     return $n < 2 ? ['', ''] : ["Team of $n people (you + " . ($n - 1) . "). As team lead you bring and look after your team.", "{$n}名体制（あなた＋" . ($n - 1) . "名）。チームの手配と管理はリーダーのあなたが行います。"];
 }
-function j2_total(array $j): int { return (int)($j['pay'] ?? 0) + j2_travel($j) + j2_expenses_ok($j) + j2_crew_lead($j); }
+function j2_adj_ok(array $j): int { return array_sum(array_map(fn($a) => ($a['status'] ?? '') === 'applied' ? (int)$a['amount'] : 0, $j['adjust'] ?? [])); }
+function j2_total(array $j): int { return max(0, (int)($j['pay'] ?? 0) + j2_travel($j) + j2_expenses_ok($j) + j2_crew_lead($j) - j2_adj_ok($j)); }
 function j2_cap_date(array $j): ?string { return $j['day'] ? (new DateTime($j['day']))->modify('+' . w2_cfg()['pay_cap_days'] . ' days')->format('Y-m-d') : null; }
 function j2_due_from_approval(array $j, DateTime $approved): string {
     $due = (clone $approved)->modify('+' . w2_cfg()['pay_days'] . ' days')->format('Y-m-d');
@@ -594,3 +595,4 @@ require_once __DIR__ . '/cust2.php';
 require_once __DIR__ . '/pf2.php';
 require_once __DIR__ . '/rf2.php';
 if (is_file(__DIR__ . '/ex2.php')) require_once __DIR__ . '/ex2.php';
+if (is_file(__DIR__ . '/adj2.php')) require_once __DIR__ . '/adj2.php';

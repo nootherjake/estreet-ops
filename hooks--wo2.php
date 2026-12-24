@@ -109,6 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $act = (string)($_POST['act'] ?? ''); $code = (string)($_POST['code'] ?? ''); $note = trim(mb_substr((string)($_POST['note'] ?? ''), 0, 800));
     $back = $u . '&job=' . rawurlencode($code);
 
+    if (function_exists('adj_admin_act') && ($r = adj_admin_act($act, $code)) !== null) go($back, $r);
     if ($act === 'ex_add') {
         $amt = (int)($_POST['amount'] ?? 0); $what = trim(mb_substr((string)($_POST['what'] ?? ''), 0, 200)); $cat = isset(EX_CATS[$_POST['cat'] ?? '']) ? (string)$_POST['cat'] : 'other';
         if ($amt <= 0 || $what === '') go($u . '&tab=expenses', 'Enter what it was for and the amount.');
@@ -538,6 +539,7 @@ if (isset($_GET['job']) && ($j = j2_load((string)$_GET['job']))) {
         . ($iss !== '' ? ui_card('alert', 'Problems reported', '', '<table class="l">' . $iss . '</table>', 'c-red') : '')
         . $teamCard
         . ui_card('receipt', 'Expenses', '', ($ex ? '<table class="l">' . $ex . '</table>' : ui_empty('receipt', 'None.')) . (!in_array($j['status'], ['paid', 'cancelled'], true) ? '<details style="margin-top:10px"><summary>Add an expense (approved)</summary><form method="post" class="inline" style="margin-top:8px">' . hid(['act' => 'expense_add', 'code' => $code]) . '<input type="text" name="what" placeholder="Supplies" style="width:160px"><input type="number" name="amount" min="1" placeholder="¥" style="width:110px"><button class="sm k">Add</button></form></details>' : ''), 'c-amber')
+        . (function_exists('adj_admin_card') ? adj_admin_card($j, $code) : '')
         . ui_card('chat', 'Partner replies', '', $resp ? '<table class="l">' . $resp . '</table>' : ui_empty('chat', 'None yet.'));
     shell3($fl . $head . '<div class="cols"><div>' . $main . '</div><div class="aside">' . $aside . '</div></div>', 'Project ' . $code);
 }

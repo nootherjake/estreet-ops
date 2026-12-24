@@ -226,6 +226,16 @@ if (isset($_GET['j'], $_GET['e'], $_GET['t'])) {
                 $msg = flash('Added ' . e($nm) . '. 追加しました。');
             }
         }
+        if ($mine && $act === 'adj_reply') {
+            $aid = (string)($_POST['aid'] ?? ''); $txt = trim(mb_substr((string)($_POST['text'] ?? ''), 0, 1500)); $agree = ($_POST['agree'] ?? '') === '1';
+            if (!$agree && $txt === '') $msg = flash('Please write your reply. ご返信を入力してください。', true);
+            else {
+                $ok = j2_locked($code, function (&$j) use ($aid, $txt, $agree) { foreach ($j['adjust'] ?? [] as $i => $a) if ($a['id'] === $aid && in_array($a['status'], ['proposed', 'acknowledged', 'disputed'], true)) {
+                    $j['adjust'][$i]['replies'][] = ['at' => date('c'), 'text' => $txt, 'agree' => $agree]; $j['adjust'][$i]['status'] = $agree ? 'acknowledged' : 'disputed'; j2_note($j, 'Partner ' . ($agree ? 'agreed to' : 'replied to') . ' an adjustment'); return true; } return false; });
+                if ($ok) { w2_alert('Reply on a pay adjustment: ' . $code, p2_name($em) . ($agree ? ' agreed' : ' replied') . ($txt !== '' ? ': ' . $txt : '.') . "\n\n" . $C['admin_url'] . '?admin&job=' . rawurlencode($code), true, $code); $msg = flash('Thank you, we have your reply. ありがとうございます。返信を受け付けました。'); }
+            }
+            $j = j2_load($code);
+        }
         if ($mine && $act === 'expense' && !in_array($j['status'], ['paid', 'cancelled'], true)) {
             $what = trim(mb_substr((string)($_POST['what'] ?? ''), 0, 120)); $amt = (int)($_POST['amount'] ?? 0);
             $up = $_FILES['receipt'] ?? null; $tmp = $up ? (is_array($up['tmp_name']) ? $up['tmp_name'][0] : $up['tmp_name']) : '';
@@ -343,6 +353,7 @@ if (isset($_GET['j'], $_GET['e'], $_GET['t'])) {
             . $tasks . $submit, 'c-blue', '<b style="font-size:20px;letter-spacing:-.02em">' . $pct . '%</b>');
         if (in_array($j['status'], ['submitted', 'approved', 'paid'], true)) $out .= '<div class="callout t-green"><span class="ib">' . ui_i('wallet', 18) . '</span><div>' . pill2($j['status']) . ($j['pay_due'] ? '<div style="margin-top:6px">Payment due by <b>' . e($j['pay_due']) . '</b> · 支払期日 ' . e($j['pay_due']) . '</div>' : '') . ($j['paid_on'] ? '<div>Paid on ' . e($j['paid_on']) . ' (' . e(pay_method_txt($j, true)) . ') · ' . e($j['paid_on']) . '支払済み</div>' : '') . '</div></div>';
 
+        if (function_exists('adj_partner_card')) $out .= adj_partner_card($j, $base);
         // expenses
         $ex = '';
         foreach ($j['expenses'] as $x) $ex .= '<tr><td>' . e($x['what']) . '<br><a class="muted" href="' . e($base . '&img=' . rawurlencode($x['receipt'])) . '">receipt</a></td><td>' . yen((int)$x['amount']) . '</td><td>' . e(['pending' => 'Waiting · 承認待ち', 'approved' => 'Approved · 承認', 'rejected' => 'Not approved · 否認'][$x['status']]) . ($x['note'] ? '<br><span class="muted">' . e($x['note']) . '</span>' : '') . '</td></tr>';
@@ -566,6 +577,7 @@ function statement_page(array $j, array $P): string {
     $rows = '<tr><td>Fee · 報酬（' . e(type_name($j)) . '）</td><td style="text-align:right">' . yen((int)$j['pay']) . '</td></tr>';
     if (j2_travel($j)) $rows .= '<tr><td>Travel · 交通費</td><td style="text-align:right">' . yen(j2_travel($j)) . '</td></tr>';
     foreach ($j['expenses'] as $x) if ($x['status'] === 'approved') $rows .= '<tr><td>Expense · 立替経費: ' . e($x['what']) . '</td><td style="text-align:right">' . yen((int)$x['amount']) . '</td></tr>';
+    foreach ($j['adjust'] ?? [] as $a) if (($a['status'] ?? '') === 'applied' && (int)$a['amount'] > 0) $rows .= '<tr><td>Adjustment · 調整: ' . e($a['reason_en']) . ($a['reason_ja'] !== '' ? '<br>' . e($a['reason_ja']) : '') . '</td><td style="text-align:right">-' . yen((int)$a['amount']) . '</td></tr>';
     foreach (j2_crew($j) as $c) if (($c['via'] ?? 'lead') === 'lead' && (int)($c['pay'] ?? 0)) $rows .= '<tr><td>Team · チーム分（お渡し用）: ' . e($c['name']) . '</td><td style="text-align:right">' . yen((int)$c['pay']) . '</td></tr>';
     $rows .= '<tr><th>Total · 合計</th><th style="text-align:right">' . yen(j2_total($j)) . '</th></tr>';
     return '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>支払通知書 ' . e($j['code']) . '</title><style>' . css2() . '</style></head><body><div class="wrap"><div class="card p">'
