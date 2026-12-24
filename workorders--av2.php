@@ -246,7 +246,7 @@ function av_admin_page(string $u): string {
 
 /* ---------- public: open slots for the booking form (no names, no counts) ---------- */
 function av_public(): array {
-    $partners = array_filter(p2_all(), fn($p) => !empty($p['active']) && in_array('clean', pf_trades_ok($p), true) && in_array(pf_ins_status($p['profile'] ?? []), ['ok', 'soon'], true));
+    $partners = array_filter(p2_all(), fn($p) => !empty($p['active']) && in_array('clean', pf_trades_ok($p), true) && in_array(pf_ins_status($p['profile'] ?? []), ['ok', 'soon'], true) && (!function_exists('rc_block') || rc_block($p) === ''));
     $jobs = j2_list(); $out = [];
     foreach (av_dates(28, (new DateTime(av_today(), av_tz()))->modify('+1 day')->format('Y-m-d')) as $d) {
         $open = [];

@@ -333,6 +333,7 @@ function w2_alert(string $subject, string $body, bool $now = false, string $code
 /** Sends the daily summary (if anything happened) and starts a fresh list. Returns how many updates it held. */
 function w2_digest_send(): int {
     if (function_exists('pf_ins_watch')) pf_ins_watch();
+    if (function_exists('rc_watch')) rc_watch();
     if (function_exists('rf_daily')) rf_daily();
     $f = w2_data('digest.jsonl');
     if (!is_file($f)) return 0;
@@ -597,4 +598,5 @@ require_once __DIR__ . '/rf2.php';
 if (is_file(__DIR__ . '/ex2.php')) require_once __DIR__ . '/ex2.php';
 if (is_file(__DIR__ . '/adj2.php')) require_once __DIR__ . '/adj2.php';
 if (is_file(__DIR__ . '/av2.php')) require_once __DIR__ . '/av2.php';
+if (is_file(__DIR__ . '/rc2.php')) require_once __DIR__ . '/rc2.php';
 if (is_file(__DIR__ . '/pe2.php')) require_once __DIR__ . '/pe2.php';

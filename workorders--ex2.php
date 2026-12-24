@@ -1,7 +1,7 @@
 <?php
 /**
  * eStreet! Ops: expenses ledger (Dec 2026).
- * Two kinds of entries, kept apart from Stripe (Stripe records income only):
+ * Works for any project (cleaning, warehouse and logistics, IT, consulting). Two kinds of entries, kept apart from Stripe (Stripe records income only):
  *  - 'platform': money Jake pays out on hiring platforms (CrowdWorks, Lancers, ...)
  *  - 'claim':    receipts that cleaners and partners send for things outside a project's scope
  *                (parking, cleaning supplies, commute, ...). Jake approves, then pays them back.
@@ -9,8 +9,10 @@
  */
 declare(strict_types=1);
 
-const EX_CATS = ['platform' => ['Platform hire', 'プラットフォーム外注費'], 'parking' => ['Parking', '駐車場代'], 'supplies' => ['Cleaning supplies', '清掃用品'],
-    'transport' => ['Commute / transport', '交通費'], 'other' => ['Other', 'その他']];
+const EX_CATS = ['platform' => ['Platform hire', 'プラットフォーム外注費'], 'labour' => ['Labour or subcontractor', '外注費・人件費'], 'materials' => ['Materials and equipment', '資材・機材'],
+    'supplies' => ['Supplies and consumables', '消耗品・用品'], 'tools' => ['Tools, software and subscriptions', 'ツール・ソフトウェア'], 'vehicle' => ['Vehicle hire, fuel and tolls', '車両・燃料・高速料金'],
+    'parking' => ['Parking', '駐車場代'], 'transport' => ['Travel and transport', '交通費'], 'waste' => ['Waste disposal', '廃棄物処理'], 'printing' => ['Printing, postage and shipping', '印刷・郵送・配送'],
+    'other' => ['Other', 'その他']];
 const EX_STATUS = ['pending' => ['Waiting for approval', '承認待ち', 'amber'], 'approved' => ['Approved, to pay back', '承認済み・精算待ち', 'blue'], 'reimbursed' => ['Paid back', '精算済み', 'green'],
     'rejected' => ['Not approved', '否認', 'grey'], 'paid' => ['Paid', '支払済み', 'green']];
 
@@ -57,6 +59,8 @@ function ex_csv(string $month): never {
 /** Admin page body (tab=expenses). */
 function ex_admin_page(string $u): string {
     $all = array_values(ex_all()); usort($all, fn($a, $b) => strcmp($b['day'] . $b['at'], $a['day'] . $a['at']));
+    $proj = trim((string)($_GET['proj'] ?? '')); $allEntries = $all;
+    if ($proj !== '') $all = array_values(array_filter($all, fn($x) => ($proj === '-' ? trim((string)$x['job']) === '' : strcasecmp(trim((string)$x['job']), $proj) === 0)));
     $mon = w2_now()->format('Y-m'); $monthSum = 0; $owed = 0; $rows = ''; $owedRows = '';
     foreach ($all as $x) {
         $counts = !in_array($x['status'], ['rejected'], true);
@@ -76,14 +80,19 @@ function ex_admin_page(string $u): string {
         . '<div><div class="muted">What for</div><input type="text" name="what" required placeholder="Job or item"></div>'
         . '<div><div class="muted">Amount (¥)</div><input type="number" name="amount" min="1" required></div>'
         . '<div><div class="muted">Date</div><input type="date" name="day" value="' . e(w2_now()->format('Y-m-d')) . '"></div>'
-        . '<div><div class="muted">Project code (optional)</div><input type="text" name="job" placeholder="ES-1228-CL"></div>'
+        . '<div><div class="muted">Project or client (optional)</div><input type="text" name="job" placeholder="e.g. ES-1228-CL, JAP-111, Shakti Noda"></div>'
         . '<div><div class="muted">Receipt photo (optional)</div><input type="file" name="receipt" accept="image/*"></div>'
         . '<div><div class="muted">Or receipt link (optional)</div><input type="url" name="link" placeholder="https://..."></div><div><button class="k">Add expense</button></div></form>';
+    $byProj = []; foreach ($allEntries as $x) if ($x['status'] !== 'rejected') { $k = trim((string)$x['job']) !== '' ? trim((string)$x['job']) : '-'; $byProj[$k][0] = ($byProj[$k][0] ?? 0) + (int)$x['amount']; $byProj[$k][1] = ($byProj[$k][1] ?? 0) + 1; }
+    uasort($byProj, fn($a, $b) => $b[0] <=> $a[0]); $pr = '';
+    foreach ($byProj as $k => [$sum, $cnt]) $pr .= '<tr><td><a href="' . e($u . '&tab=expenses&proj=' . rawurlencode((string)$k)) . '"><b>' . e($k === '-' ? 'No project' : (string)$k) . '</b></a></td><td>' . $cnt . '</td><td><b>' . yen($sum) . '</b></td></tr>';
+    $projCard = $pr !== '' ? ui_card('list', 'By project or client', ($proj !== '' ? 'Showing ' . e($proj === '-' ? 'no project' : $proj) . ' · ' : '') . 'all time, not counting rejected', '<table class="l"><tr><th>Project or client</th><th>Entries</th><th>Total</th></tr>' . $pr . '</table>' . ($proj !== '' ? '<p><a href="' . e($u . '&tab=expenses') . '">Show all expenses</a></p>' : '')) : '';
     $byCat = []; foreach ($all as $x) if ($x['status'] !== 'rejected' && str_starts_with($x['day'], $mon)) $byCat[$x['cat']] = ($byCat[$x['cat']] ?? 0) + (int)$x['amount'];
     $catTxt = $byCat ? implode(' · ', array_map(fn($k, $v) => e(EX_CATS[$k][0] ?? $k) . ' ' . yen($v), array_keys($byCat), $byCat)) : 'Nothing yet this month.';
-    return ph3('Money out', 'Expenses', 'What you pay out on hiring platforms, and receipts your team sends for parking, supplies and travel outside a project. Stripe stays income only.', '<a class="b w sm" href="' . e($u . '&tab=expenses&csv=1') . '">Download CSV</a>')
+    return ph3('Money out', 'Expenses', 'What you pay out on any project: hiring platforms, materials, equipment, vehicles, tools and travel, plus receipts your partners send in. Stripe stays income only.', '<a class="b w sm" href="' . e($u . '&tab=expenses&csv=1') . '">Download CSV</a>')
         . ui_card('wallet', 'This month', yen($monthSum) . ' · ' . e($mon), '<div class="muted">' . $catTxt . '</div>', 'c-ink')
         . ($owedRows !== '' ? ui_card('clock', 'To pay back', yen($owed) . ' owed to your team', '<table class="l"><tr><th>Date</th><th>Who and what</th><th>Amount</th><th>Receipt</th><th></th></tr>' . $owedRows . '</table><p class="muted">Pay back by bank transfer or cash, then mark it paid back.</p>', 'c-amber') : '')
+        . $projCard
         . ui_card('receipt', 'All expenses', count($all) . ' entries', $rows ? '<table class="l"><tr><th>Date</th><th>Who and what</th><th>Type</th><th>Amount</th><th>Receipt</th><th>Status</th></tr>' . $rows . '</table>' : ui_empty('receipt', 'None yet.'))
         . ui_card('plus', 'Add an expense', 'For platform payments and anything you paid yourself', $add);
 }
@@ -92,8 +101,8 @@ function ex_portal_card(string $self, string $csrf, string $em): string {
     $cats = ''; foreach (EX_CATS as $k => [$en, $ja]) if ($k !== 'platform') $cats .= '<option value="' . $k . '">' . e($en . ' · ' . $ja) . '</option>';
     $form = '<form method="post" enctype="multipart/form-data" action="' . e($self . '?tab=pay') . '"><input type="hidden" name="csrf" value="' . e($csrf) . '"><input type="hidden" name="act" value="exp_claim">'
         . '<select name="cat">' . $cats . '</select><input type="text" name="what" placeholder="What it was for · 内容" required><input type="number" name="amount" min="1" placeholder="Amount (¥) · 金額（円）" required>'
-        . '<input type="date" name="day" value="' . e(w2_now()->format('Y-m-d')) . '"><input type="text" name="job" placeholder="Project code, if any · 案件コード（あれば）">'
+        . '<input type="date" name="day" value="' . e(w2_now()->format('Y-m-d')) . '"><input type="text" name="job" placeholder="Project or client, if any · 案件名・コード（あれば）">'
         . '<label class="opt">Receipt photo · 領収書の写真<input type="file" name="receipt" accept="image/*" required></label><button class="k">Send for approval · 申請する</button></form>';
     $rows = ''; foreach (ex_mine($em) as $x) $rows .= '<div class="jrow"><div class="jm"><div class="jt">' . e($x['what']) . ' · ' . yen((int)$x['amount']) . '</div><div class="js"><span>' . e($x['day'] . ' · ' . (EX_CATS[$x['cat']][0] ?? '')) . '</span></div><div style="margin-top:6px">' . ex_chip($x['status']) . ($x['note'] !== '' ? ' <span class="muted">' . e($x['note']) . '</span>' : '') . '</div></div></div>';
-    return ui_card('receipt', 'Expenses outside a project', 'プロジェクト外の経費（駐車場・清掃用品・交通費など）', '<p class="muted" style="margin:0 0 6px">Parking, supplies or travel that is not part of a project. A receipt photo is needed. We pay it back once approved. · 案件に含まれない駐車場代・用品代・交通費。領収書の写真が必要です。承認後に精算します。</p>' . $form . ($rows ? '<div class="jl" style="margin-top:10px">' . $rows . '</div>' : ''), 'c-amber');
+    return ui_card('receipt', 'Expenses you paid', '立替経費', '<p class="muted" style="margin:0 0 6px">Parking, materials, tools, fuel and tolls, travel or anything else you paid for a project and that is not already in your fee. A receipt photo is needed. We pay it back once approved. · 案件のために立て替えた駐車場代・資材費・工具・燃料・高速料金・交通費など（報酬に含まれないもの）。領収書の写真が必要です。承認後に精算します。</p>' . $form . ($rows ? '<div class="jl" style="margin-top:10px">' . $rows . '</div>' : ''), 'c-amber');
 }

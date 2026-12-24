@@ -37,10 +37,12 @@ function pe_page(string $u, string $em): string {
         . '<p class="muted">Used straight away for payouts. Only you can see the full number; partners see it masked.</p>';
     return ph3('Team', 'Edit profile · ' . (string)($p['name'] ?? $em), $em, '<a class="b w sm" href="' . e($u . '&tab=partners') . '">Back to partners</a>')
         . ui_card('users', 'Details', '', $contact, 'c-blue')
+        . (function_exists('rc_admin_card') ? rc_admin_card($u, $em, $p) : '')
         . ui_card('bank', 'Bank account', '振込先口座', $bank, 'c-green');
 }
 
 function pe_admin_act(string $act): ?string {
+    if ($act === 'rc_admin' && function_exists('rc_admin_act')) return rc_admin_act();
     if ($act !== 'pe_save' && $act !== 'pe_bank') return null;
     $em = strtolower(trim((string)($_POST['email'] ?? '')));
     $p = p2_get($em); if (!$p) return 'Partner not found.';

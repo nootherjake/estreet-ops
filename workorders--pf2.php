@@ -186,6 +186,7 @@ function pf_form(array $p, bool $full): string {
     // Photo reports: on-site work only
     $h .= '<div data-trade="clean wh">' . $yn('photos_ok', $p['photos_ok'] ?? true, 'You can send before and after photos from a phone', 'スマホで作業前後の写真を送れる') . '</div>';
 
+    $h .= function_exists('rc_form') ? rc_form($p, $full) : '';
     // Insurance: everyone, wording by trade; required for cleaning.
     $cert = !empty($p['ins_cert']);
     $h .= '<h3 class="sec">Insurance · 保険</h3>'
@@ -260,6 +261,7 @@ function pf_trades_ok(array $partner): array {
 function pf_fit(array $partner, array $j): array {
     if (function_exists('av_fit') && ($why = av_fit($partner, $j)) !== '') return [false, $why];
     $prof = $partner['profile'] ?? null; if (!$prof) return [true, ''];
+    if (function_exists('rc_block') && ($rcw = rc_block($partner)) !== '') return [false, $rcw];
     $trade = PF_TYPE_TRADE[$j['type'] ?? ''] ?? null;
     if (!$trade) return [false, 'other projects go to the core team only'];
     if (!in_array($trade, $prof['trades'] ?? ['clean'], true)) return [false, 'does not do ' . PF_TRADES[$trade][0]];
@@ -305,6 +307,7 @@ function pf_summary(array $p, string $photoUrl = ''): string {
         . (!empty($prof['ins_cert']) && $photoUrl !== '' ? ' · <a href="' . e($photoUrl . rawurlencode($prof['ins_cert'])) . '" target="_blank">certificate</a>' : ' · <span style="color:#B91C1C">no certificate</span>')
         . ' · <b>Theft cover:</b> ' . (!empty($prof['theft_cover']) ? 'yes' . (($prof['theft_detail'] ?? '') !== '' ? ' (' . e($prof['theft_detail']) . ')' : '') : 'no') . '<br>'
         . ' · <b>Invoice no.:</b> ' . e(($prof['invoice_no'] ?? '') ?: 'none') . ' · <b>Own supplies:</b> ' . ($prof['supplies'] ? 'yes' : 'no') . ' · <b>Car:</b> ' . ($prof['car'] ? 'yes' : 'no') . ' · <b>Photo reports:</b> ' . ($prof['photos_ok'] ? 'yes' : 'no');
+    if (function_exists('rc_summary') && ($prof['kind'] ?? '') === 'sole') $li[] = rc_summary($p, $photoUrl);
     if (($prof['web'] ?? '') !== '' || $prof['links'] !== '') {
         $ls = array_filter(array_map('trim', preg_split('/\s+/', ($prof['web'] ?? '') . "\n" . $prof['links'])), fn($x) => preg_match('#^https?://#i', $x));
         if ($ls) $li[] = '<b>Work:</b> ' . implode(' ', array_map(fn($x) => '<a href="' . e($x) . '" target="_blank" rel="noopener noreferrer nofollow">' . e(mb_strimwidth(preg_replace('#^https?://(www\.)?#i', '', $x), 0, 40, '…')) . '</a>', $ls));

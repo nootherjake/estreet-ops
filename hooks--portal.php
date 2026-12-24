@@ -38,6 +38,7 @@ function shell2(string $inner, string $title = 'eStreet! partner portal', ?strin
     global $self;
     $em = me(); $P = $em ? p2_get($em) : null;
     if ($P && !viewing_as() && function_exists('pf_terms_banner')) $inner = pf_terms_banner($P) . $inner;
+    if ($P && !viewing_as() && function_exists('rc_banner')) $inner = rc_banner($P) . $inner;
     $ini = $P ? strtoupper(implode('', array_map(fn($w) => mb_substr($w, 0, 1), array_slice(preg_split('/\s+/', trim(preg_replace('/\(.*?\)/', '', $P['name']))), 0, 2)))) : '';
     $vb = viewing_as() ? '<div class="callout t-amber" style="margin:0;border-radius:0;justify-content:center"><span>Viewing as <b>' . e(p2_name(viewing_as())) . '</b> (read only, what they see) · <a href="' . e($self . '?endview') . '">Stop viewing</a></span></div>' : '';
     $bar = $vb . '<header class="appbar"><meta charset="utf-8"><div class="in">' . ui_brand('Partner · パートナー') . '<span class="sp"></span>'
@@ -363,8 +364,8 @@ if (isset($_GET['j'], $_GET['e'], $_GET['t'])) {
         // expenses
         $ex = '';
         foreach ($j['expenses'] as $x) $ex .= '<tr><td>' . e($x['what']) . '<br><a class="muted" href="' . e($base . '&img=' . rawurlencode($x['receipt'])) . '">receipt</a></td><td>' . yen((int)$x['amount']) . '</td><td>' . e(['pending' => 'Waiting · 承認待ち', 'approved' => 'Approved · 承認', 'rejected' => 'Not approved · 否認'][$x['status']]) . ($x['note'] ? '<br><span class="muted">' . e($x['note']) . '</span>' : '') . '</td></tr>';
-        $out .= ui_card('receipt', 'Expenses and problems', '立替経費・問題の報告', '<p class="muted" style="margin:0 0 6px">Supplies you paid for need a receipt photo. · 立替経費（洗剤など）は領収書の写真が必要です。</p>' . ($ex ? '<table class="l">' . $ex . '</table>' : '')
-            . (!in_array($j['status'], ['paid', 'cancelled'], true) ? '<details style="margin-top:8px"><summary>Report a problem · 問題を報告</summary><form method="post" action="' . e($base) . '" enctype="multipart/form-data" style="margin-top:8px"><input type="hidden" name="act" value="issue"><select name="kind">' . implode('', array_map(fn($k) => '<option value="' . $k . '">' . e(ISSUE_KINDS[$k][0] . ' · ' . ISSUE_KINDS[$k][1]) . '</option>', array_keys(ISSUE_KINDS))) . '</select><textarea name="what" rows="3" placeholder="What happened? · 何がありましたか？" required></textarea><label class="opt">Photo (optional) · 写真（任意）<input type="file" name="photo" accept="image/*"></label><button class="r">Send now · すぐに送信</button></form></details>' . '<details style="margin-top:8px"><summary>Claim an expense · 経費を申請</summary><form method="post" action="' . e($base) . '" enctype="multipart/form-data" style="margin-top:8px"><input type="hidden" name="act" value="expense"><input type="text" name="what" placeholder="What you bought · 品目" required><input type="number" name="amount" min="1" placeholder="Amount (¥) · 金額（円）" required><label class="opt">Receipt photo · 領収書の写真<input type="file" name="receipt" accept="image/*" required></label><button class="k">Send for approval · 申請する</button></form></details>' : ''), 'c-amber');
+        $out .= ui_card('receipt', 'Expenses and problems', '立替経費・問題の報告', '<p class="muted" style="margin:0 0 6px">Materials, supplies or other costs you paid for this project need a receipt photo. · 立替経費（資材・用品など）は領収書の写真が必要です。</p>' . ($ex ? '<table class="l">' . $ex . '</table>' : '')
+            . (!in_array($j['status'], ['paid', 'cancelled'], true) ? '<details style="margin-top:8px"><summary>Report a problem · 問題を報告</summary><form method="post" action="' . e($base) . '" enctype="multipart/form-data" style="margin-top:8px"><input type="hidden" name="act" value="issue"><select name="kind">' . implode('', array_map(fn($k) => '<option value="' . $k . '">' . e(ISSUE_KINDS[$k][0] . ' · ' . ISSUE_KINDS[$k][1]) . '</option>', array_keys(ISSUE_KINDS))) . '</select><textarea name="what" rows="3" placeholder="What happened? · 何がありましたか？" required></textarea><label class="opt">Photo (optional) · 写真（任意）<input type="file" name="photo" accept="image/*"></label><button class="r">Send now · すぐに送信</button></form></details>' . '<details style="margin-top:8px"><summary>Claim an expense · 経費を申請</summary><form method="post" action="' . e($base) . '" enctype="multipart/form-data" style="margin-top:8px"><input type="hidden" name="act" value="expense"><input type="text" name="what" placeholder="What you paid for · 内容" required><input type="number" name="amount" min="1" placeholder="Amount (¥) · 金額（円）" required><label class="opt">Receipt photo · 領収書の写真<input type="file" name="receipt" accept="image/*" required></label><button class="k">Send for approval · 申請する</button></form></details>' : ''), 'c-amber');
 
         $out .= ui_card('file', 'Terms of this order', '取引条件（フリーランス法に基づく明示）', terms_html(j2_terms($j, $em)));
 
@@ -389,6 +390,7 @@ if (isset($_GET['apply'])) {
         $rl = array_filter(w2_read('apply_rate.json', []), fn($t) => $t > time() - 3600);
         if (count(array_filter(array_keys($rl), fn($k) => str_starts_with((string)$k, $ip . '|'))) >= 5) shell2('<div class="card p">Too many tries. Please wait an hour. · 送信回数が多すぎます。1時間後にお試しください。</div>');
         [$prof, $errs] = pf_parse($_POST, true);
+        if (function_exists('rc_from_request')) rc_from_request($prof['email'], $prof, $errs, (string)$prof['kind']);
         pf_cert_from_request($prof['email'], $prof, $errs);
         $errs = array_merge($errs, pf_ins_errors($prof));
         if (!$errs && p2_get($prof['email'])) $errs[] = 'This email is already a partner. Please sign in instead. · このメールアドレスは登録済みです。ログインしてください。';
@@ -483,6 +485,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($act === 'rates') {
         [$prof, $errs] = pf_parse($_POST, false);
         $oldCert = (string)($P['profile']['ins_cert'] ?? ''); pf_cert_from_request($em, $prof, $errs, $oldCert);
+        if (function_exists('rc_from_request')) rc_from_request($em, $prof, $errs, (string)($P['profile']['kind'] ?? 'corp'), (array)($P['profile'] ?? []));
         $errs = array_merge($errs, pf_ins_errors($prof));
         if (!$errs && $prof['ins_cert'] !== '' && $prof['ins_cert'] !== $oldCert) w2_alert('New insurance certificate: ' . p2_name($em), p2_name($em) . ' uploaded an insurance certificate (ends ' . $prof['ins_expiry'] . '). Check it under Partners.');
         if ($errs) $msg = flash(implode('<br>', array_map('e', $errs)), true);
