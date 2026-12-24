@@ -261,7 +261,8 @@ function av_public(): array {
 
 /* ---------- Sunday reminder (runs from remind2.php, daily 18:00) ---------- */
 function av_remind_all(): array {
-    $log = []; if (w2_now()->format('N') !== '7') return $log;
+    $log = []; if (!is_file(w2_data('avail_remind.on'))) return $log; // OFF until you create data/v2/avail_remind.on
+    if (w2_now()->format('N') !== '7') return $log;
     $from = (new DateTime(av_today(), av_tz()))->modify('+1 day')->format('Y-m-d'); $url = w2_cfg()['portal_url'] . '?tab=avail';
     foreach (p2_all() as $em => $p) {
         if (empty($p['active']) || av_weekly($em) !== null || !av_unset_days($em, 7, $from)) continue;
