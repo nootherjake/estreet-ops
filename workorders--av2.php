@@ -30,27 +30,46 @@ function av_slot_of(string $time): string {
     if (!preg_match('/^(\d{1,2})/', trim($time), $m)) return 'am';
     $h = (int)$m[1]; return $h < 12 ? 'am' : ($h < 17 ? 'pm' : 'ev');
 }
-/** Saved slots for that day, or null if the partner has not saved the day. */
+/** The usual week a partner set once: [dow => slots], or null if they have not set it. */
+function av_weekly(string $em): ?array {
+    $w = av_all()[strtolower($em)]['_weekly'] ?? null; if (!is_array($w)) return null;
+    $o = []; foreach (array_keys(PF_DAYS) as $n) $o[(string)$n] = array_values(array_intersect(array_keys(AV_SLOTS), (array)($w[$n] ?? []))); return $o;
+}
+function av_dow_n(string $day): string { return (string)(new DateTime($day, av_tz()))->format('N'); }
+/** Slots for that day: a change they made for that date, else their usual week; null if neither is set. */
 function av_state(string $em, string $day): ?array {
-    $a = av_all()[strtolower($em)][$day] ?? null; return is_array($a) ? array_values(array_intersect(array_keys(AV_SLOTS), $a)) : null;
+    $a = av_all()[strtolower($em)][$day] ?? null;
+    if (is_array($a)) return array_values(array_intersect(array_keys(AV_SLOTS), $a));
+    $w = av_weekly($em); return $w === null ? null : $w[av_dow_n($day)];
 }
-/** What the form starts with: the saved day, else the profile's working days (all slots), else all. */
+/** What the form starts with: usual week, else the profile's working days (all slots). */
 function av_default(array $partner, string $day): array {
+    $w = av_weekly((string)($partner['email'] ?? '')); if ($w !== null) return $w[av_dow_n($day)];
     $days = $partner['profile']['days'] ?? array_keys(PF_DAYS);
-    $n = (string)(new DateTime($day, av_tz()))->format('N');
-    return in_array($n, array_map('strval', $days), true) ? array_keys(AV_SLOTS) : [];
+    return in_array(av_dow_n($day), array_map('strval', $days), true) ? array_keys(AV_SLOTS) : [];
 }
+function av_week_save(string $em, array $post): void {
+    $em = strtolower($em); $w = [];
+    foreach (array_keys(PF_DAYS) as $n) $w[(string)$n] = array_values(array_intersect(array_keys(AV_SLOTS), (array)($post['wk'][$n] ?? [])));
+    $h = fopen(w2_data('avail.json.lock'), 'c'); flock($h, LOCK_EX);
+    try { $all = w2_read('avail.json', []); $all[$em]['_weekly'] = $w; w2_write('avail.json', $all); } finally { flock($h, LOCK_UN); fclose($h); }
+}
+/** Saves the date rows; a row that matches the usual week is not stored, so later changes to the usual week still apply. */
 function av_save(string $em, array $post): int {
-    $em = strtolower($em); $dates = av_dates(); $n = 0;
+    $em = strtolower($em); $dates = av_dates(); $n = 0; $P = p2_get($em) ?? ['email' => $em];
     $h = fopen(w2_data('avail.json.lock'), 'c'); flock($h, LOCK_EX);
     try {
         $all = w2_read('avail.json', []); $mine = $all[$em] ?? [];
-        foreach ($mine as $d => $_) if ($d < av_today()) unset($mine[$d]);
+        foreach (array_keys($mine) as $d) if ($d !== '_weekly' && $d < av_today()) unset($mine[$d]);
+        $weekly = isset($mine['_weekly']) ? av_weekly($em) : null;
         foreach ($dates as $d) {
             if (!isset($post['seen'][$d])) continue;
-            $mine[$d] = array_values(array_intersect(array_keys(AV_SLOTS), (array)($post['slot'][$d] ?? []))); $n++;
+            $set = array_values(array_intersect(array_keys(AV_SLOTS), (array)($post['slot'][$d] ?? []))); $n++;
+            $base = $weekly !== null ? $weekly[av_dow_n($d)] : null;
+            if ($base !== null && $base === $set) unset($mine[$d]); else $mine[$d] = $set;
         }
-        ksort($mine); $all[$em] = $mine; w2_write('avail.json', $all);
+        $keep = $mine['_weekly'] ?? null; unset($mine['_weekly']); ksort($mine); if ($keep !== null) $mine['_weekly'] = $keep;
+        $all[$em] = $mine; w2_write('avail.json', $all);
     } finally { flock($h, LOCK_UN); fclose($h); }
     return $n;
 }
@@ -103,24 +122,36 @@ function av_fit(array $partner, array $j): string {
 }
 
 /* ---------- partner portal ---------- */
+function av_slot_head(): string {
+    $h = ''; foreach (AV_SLOTS as [$en, $ja, $hr]) $h .= '<th style="text-align:center">' . e($en) . '<br>' . e($ja) . '<br><span class="muted">' . e($hr) . '</span></th>'; return $h;
+}
 function av_portal_page(string $em, string $csrf, string $self): string {
-    $P = p2_get($em) ?? []; $h = '';
-    $unset = av_unset_days($em, 7);
-    $h .= '<form method="post"><input type="hidden" name="csrf" value="' . e($csrf) . '"><input type="hidden" name="act" value="avail_save">';
-    $h .= '<table class="l"><tr><th>Day · 日</th>';
-    foreach (AV_SLOTS as [$en, $ja, $hr]) $h .= '<th style="text-align:center">' . e($en) . '<br>' . e($ja) . '<br><span class="muted">' . e($hr) . '</span></th>';
-    $h .= '</tr>';
-    foreach (av_dates() as $d) {
-        $st = av_state($em, $d); $conf = $st !== null; $on = $st ?? av_default($P, $d);
-        $dt = new DateTime($d, av_tz());
-        $h .= '<tr><td><b>' . e($dt->format('j M')) . '</b> ' . e(av_dow($d)) . ' ' . e(av_dow($d, true)) . '<input type="hidden" name="seen[' . e($d) . ']" value="1">' . ($conf ? '' : '<br><span class="muted">not saved yet · 未保存</span>') . '</td>';
-        foreach (AV_SLOTS as $k => $_) $h .= '<td style="text-align:center"><input type="checkbox" style="width:22px;height:22px" name="slot[' . e($d) . '][]" value="' . $k . '"' . (in_array($k, $on, true) ? ' checked' : '') . '></td>';
-        $h .= '</tr>';
+    $P = p2_get($em) ?? ['email' => $em]; $weekly = av_weekly($em);
+    // 1. the usual week: set once
+    $w = '<form method="post"><input type="hidden" name="csrf" value="' . e($csrf) . '"><input type="hidden" name="act" value="avail_week">';
+    $w .= '<table class="l"><tr><th>Day · 曜日</th>' . av_slot_head() . '</tr>';
+    foreach (PF_DAYS as $n => [$en, $ja]) {
+        $on = $weekly !== null ? $weekly[(string)$n] : av_default(['email' => $em, 'profile' => $P['profile'] ?? []] + $P, '2026-12-' . (13 + (int)$n)); // 14 Dec 2026 is a Monday
+        $w .= '<tr><td><b>' . e($en) . ' ' . e($ja) . '</b></td>';
+        foreach (AV_SLOTS as $k => $_) $w .= '<td style="text-align:center"><input type="checkbox" style="width:22px;height:22px" name="wk[' . $n . '][]" value="' . $k . '"' . (in_array($k, $on, true) ? ' checked' : '') . '></td>';
+        $w .= '</tr>';
     }
-    $h .= '</table><button class="k" type="submit" style="margin-top:12px">Save my week · 保存</button></form>';
-    $note = '<p class="muted" style="margin:0 0 10px">Tick the times you can work. We only offer you projects that start when you are free, and we use this to know who to contact first. Days you do not save follow your usual working days. · 対応できる時間帯にチェックを入れてください。空いている時間の案件のみご案内します。保存しない日は、登録済みの稼働曜日になります。</p>';
-    $warn = $unset ? '<div class="callout t-amber" style="margin:0 0 10px"><div>' . count($unset) . ' of the next 7 days are not saved yet. · 今後7日間のうち' . count($unset) . '日が未保存です。</div></div>' : '';
-    return ui_card('calendar', 'When you can work', '稼働できる日時', $warn . $note . $h, 'c-green');
+    $w .= '</table><button class="k" type="submit" style="margin-top:12px">Save my usual week · 保存</button></form>';
+    $intro = '<p class="muted" style="margin:0 0 10px">Set this once. It repeats every week, so you do not need to come back. Change it only when your hours change. · 一度設定すれば毎週くり返されます。時間が変わったときだけ変更してください。</p>';
+    $warn = $weekly === null ? '<div class="callout t-amber" style="margin:0 0 10px"><div>Not set yet. Until you save it, we use the working days on your profile. · まだ設定されていません。保存するまでは登録済みの稼働曜日を使います。</div></div>' : '';
+    $h = ui_card('calendar', 'Your usual week', 'いつもの稼働日時', $warn . $intro . $w, 'c-green');
+    // 2. one-off changes
+    $d2 = '<form method="post"><input type="hidden" name="csrf" value="' . e($csrf) . '"><input type="hidden" name="act" value="avail_save"><table class="l"><tr><th>Day · 日</th>' . av_slot_head() . '</tr>';
+    foreach (av_dates() as $d) {
+        $explicit = is_array(av_all()[strtolower($em)][$d] ?? null); $on = av_state($em, $d) ?? av_default($P, $d);
+        $dt = new DateTime($d, av_tz());
+        $d2 .= '<tr><td><b>' . e($dt->format('j M')) . '</b> ' . e(av_dow($d)) . ' ' . e(av_dow($d, true)) . '<input type="hidden" name="seen[' . e($d) . ']" value="1">' . ($explicit ? '<br><span style="color:#B45309;font-size:12px;font-weight:700">changed · 変更あり</span>' : '') . '</td>';
+        foreach (AV_SLOTS as $k => $_) $d2 .= '<td style="text-align:center"><input type="checkbox" style="width:22px;height:22px" name="slot[' . e($d) . '][]" value="' . $k . '"' . (in_array($k, $on, true) ? ' checked' : '') . '></td>';
+        $d2 .= '</tr>';
+    }
+    $d2 .= '</table><button class="k" type="submit" style="margin-top:12px">Save changes · 保存</button></form>';
+    $h .= ui_card('clock', 'Days off or different hours', '休み・時間の変更', '<p class="muted" style="margin:0 0 10px">Only for the next 14 days: untick a day you are away, or add a day you can work. Everything else follows your usual week. · 今後14日間の休みや、いつもと違う日だけ変更してください。それ以外はいつもの稼働日時になります。</p>' . $d2, 'c-blue');
+    return $h;
 }
 
 /* ---------- admin ---------- */
@@ -195,10 +226,10 @@ function av_remind_all(): array {
     $log = []; if (w2_now()->format('N') !== '7') return $log;
     $from = (new DateTime(av_today(), av_tz()))->modify('+1 day')->format('Y-m-d'); $url = w2_cfg()['portal_url'] . '?tab=avail';
     foreach (p2_all() as $em => $p) {
-        if (empty($p['active']) || !av_unset_days($em, 7, $from)) continue;
+        if (empty($p['active']) || av_weekly($em) !== null || !av_unset_days($em, 7, $from)) continue;
         $name = trim(preg_replace('/\(.*?\)/', '', (string)($p['name'] ?? ''))) ?: 'there';
-        $body = 'Please set the times you can work this week. It takes a minute, and we only offer you projects when you are free.<br><br>' . m_btn($url, 'Set my week · 稼働日時を設定', 'green') . '<br>来週の稼働できる日時をご登録ください。空いている時間の案件のみご案内します。';
-        w2_mail($em, 'Your week / 今週の稼働日時', m_simple('Hi ' . e($name) . ',', $body, 'Set the times you can work'), "Hi $name,\n\nPlease set the times you can work this week: $url\n\n来週の稼働できる日時をご登録ください。", [], '', 'eStreet! Ops');
+        $body = 'Please set your usual week once: the days and times you can work. It repeats every week, so you only come back when your hours change. We only offer you projects when you are free.<br><br>' . m_btn($url, 'Set my usual week · 稼働日時を設定', 'green') . '<br>いつもの稼働日時を一度ご登録ください。毎週くり返されます。空いている時間の案件のみご案内します。';
+        w2_mail($em, 'Set your usual week / いつもの稼働日時のご登録', m_simple('Hi ' . e($name) . ',', $body, 'Set the times you can work'), "Hi $name,\n\nPlease set your usual week once (it repeats every week): $url\n\nいつもの稼働日時を一度ご登録ください。", [], '', 'eStreet! Ops');
         $log[] = "availability reminder $em";
     }
     return $log;

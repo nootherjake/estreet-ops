@@ -464,6 +464,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         else { p2_update($em, function (&$p) use ($inv) { $p['invoice_no'] = $inv; }); $msg = flash('Saved. 保存しました。'); }
         $tab = 'profile';
     }
+    if ($act === 'avail_week' && function_exists('av_week_save')) { av_week_save($em, $_POST); $msg = flash('Saved your usual week. · いつもの稼働日時を保存しました。'); $tab = 'avail'; }
     if ($act === 'avail_save' && function_exists('av_save')) {
         $n = av_save($em, $_POST); $msg = flash('Saved ' . $n . ' days. · ' . $n . '日分を保存しました。'); $tab = 'avail';
     }
@@ -540,7 +541,7 @@ if ($tab === 'jobs') {
 }
 
 if ($tab === 'avail' && function_exists('av_portal_page')) {
-    shell2($msg . '<section class="hero" style="padding:22px 24px"><div class="eyebrow">Free times · 空き時間</div><h1 style="margin-top:6px">Set your week</h1><div class="sub">When can you work? · いつ稼働できますか?</div></section>' . av_portal_page($em, csrf2(), $self), 'eStreet! partner', 'avail');
+    shell2($msg . '<section class="hero" style="padding:22px 24px"><div class="eyebrow">Free times · 空き時間</div><h1 style="margin-top:6px">Set your hours once</h1><div class="sub">It repeats every week. · 毎週くり返されます。</div></section>' . av_portal_page($em, csrf2(), $self), 'eStreet! partner', 'avail');
 }
 
 if ($tab === 'pay') {
