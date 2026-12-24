@@ -447,6 +447,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         else { p2_update($em, function (&$p) use ($inv) { $p['invoice_no'] = $inv; }); $msg = flash('Saved. 保存しました。'); }
         $tab = 'profile';
     }
+    if ($act === 'exp_claim') {
+        $what = trim(mb_substr((string)($_POST['what'] ?? ''), 0, 200)); $amt = (int)($_POST['amount'] ?? 0); $cat = isset(EX_CATS[$_POST['cat'] ?? '']) && $_POST['cat'] !== 'platform' ? (string)$_POST['cat'] : 'other';
+        $up = $_FILES['receipt'] ?? null; $tmp = ($up && ($up['error'] ?? 1) === UPLOAD_ERR_OK && is_uploaded_file($up['tmp_name'])) ? $up['tmp_name'] : '';
+        $day = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_POST['day'] ?? '')) ? (string)$_POST['day'] : w2_now()->format('Y-m-d');
+        if ($what === '' || $amt <= 0) $msg = flash('Enter what it was for and the amount. 内容と金額を入力してください。', true);
+        elseif ($tmp === '' || ex_add(['kind' => 'claim', 'cat' => $cat, 'what' => $what, 'amount' => $amt, 'day' => $day, 'job' => trim(mb_substr((string)($_POST['job'] ?? ''), 0, 40)), 'status' => 'pending', 'by' => $em], $tmp) === '') $msg = flash('Please add a photo of the receipt. 領収書の写真を添付してください。', true);
+        else { w2_alert('Expense to approve: ¥' . $amt, p2_name($em) . " claimed ¥$amt for \"$what\" (outside a project).\n\n" . w2_cfg()['admin_url'] . '?admin&tab=expenses'); $msg = flash('Sent for approval. 申請しました。'); }
+        $tab = 'pay';
+    }
     if ($act === 'terms_accept') { p2_update($em, function (&$p) { $p['terms'] = ['v' => PF_TERMS_V, 'at' => date('c')]; }); $msg = flash('Thank you, the agreement is accepted. · ご同意いただきありがとうございます。'); }
     if ($act === 'rates') {
         [$prof, $errs] = pf_parse($_POST, false);
@@ -511,6 +520,7 @@ if ($tab === 'jobs') {
 }
 
 if ($tab === 'pay') {
+    if (isset($_GET['exrc'])) { $x = ex_all()[(string)$_GET['exrc']] ?? null; if ($x && ($x['by'] ?? '') === $em && $x['receipt'] !== '') img_send(ex_dir() . '/' . basename($x['receipt'])); http_response_code(404); exit; }
     if (isset($_GET['statement'])) {
         $j = j2_load((string)$_GET['statement']);
         if (!$j || $j['assigned'] !== $em || !in_array($j['status'], ['approved', 'paid'], true)) shell2('<div class="card p">Not found.</div>');
@@ -527,11 +537,11 @@ if ($tab === 'pay') {
     $months = array_unique(array_map(fn($j) => substr((string)$j['paid_on'], 0, 7), $paid)); rsort($months);
     $all2 = array_sum(array_map('j2_total', $paid));
     $st = fn($j) => '<a href="' . e($self . '?tab=pay&statement=' . rawurlencode($j['code'])) . '" style="display:inline-flex;align-items:center;gap:4px;font-weight:650">' . ui_i('file', 14) . 'Statement · 支払通知書</a>';
-    shell2('<section class="hero"><div class="eyebrow">Payouts · 支払</div><div class="sub" style="margin-top:10px">Paid this month · 今月の支払額</div><div class="big" style="margin-top:4px">' . yen($thisMonth) . '</div>'
+    shell2($msg . '<section class="hero"><div class="eyebrow">Payouts · 支払</div><div class="sub" style="margin-top:10px">Paid this month · 今月の支払額</div><div class="big" style="margin-top:4px">' . yen($thisMonth) . '</div>'
         . '<div class="kpis"><div class="kp"><b>' . yen(array_sum(array_map('j2_total', $due))) . '</b><span>Due<br>支払予定</span></div><div class="kp"><b>' . count($wait) . '</b><span>Being checked<br>確認中</span></div><div class="kp"><b>' . yen($all2) . '</b><span>Paid in total<br>累計</span></div></div></section>'
         . ui_card('clock', 'Coming payments', '支払予定', ($due || $wait) ? '<div class="jl">' . implode('', array_map(fn($j) => $r($j, ui_chip('Due by ' . $j['pay_due'], 'blue') . $st($j)), $due)) . implode('', array_map(fn($j) => $r($j, ui_chip('Photos being checked · 確認中', 'amber')), $wait)) . '</div>' : ui_empty('wallet', 'Nothing due. · ありません。'), 'c-amber')
         . ui_card('wallet', 'Paid', '支払済み · Tap a statement to print or save as PDF. 支払通知書は印刷・PDF保存できます。', $paid ? '<div class="jl">' . implode('', array_map(fn($j) => $r($j, ui_chip('Paid ' . $j['paid_on'], 'green') . $st($j)), $paid)) . '</div>' : ui_empty('wallet', 'Nothing yet. · まだありません。'), 'c-green')
-        . ($months ? ui_card('file', 'Monthly statements', '月次明細', '<div class="btn-row">' . implode('', array_map(fn($m) => '<a class="b w sm" href="' . e($self . '?tab=pay&month=' . $m) . '">' . ui_i('print', 15) . e($m) . '</a>', $months)) . '</div>') : ''), 'Payouts', 'pay');
+        . ($months ? ui_card('file', 'Monthly statements', '月次明細', '<div class="btn-row">' . implode('', array_map(fn($m) => '<a class="b w sm" href="' . e($self . '?tab=pay&month=' . $m) . '">' . ui_i('print', 15) . e($m) . '</a>', $months)) . '</div>') : '') . ex_portal_card($self, csrf2(), $em), 'Payouts', 'pay');
 }
 
 // profile

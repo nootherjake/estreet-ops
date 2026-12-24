@@ -53,7 +53,7 @@ function shell3(string $inner, string $title = 'eStreet! Work orders'): never {
         $all = j2_list(); $tab = isset($_GET['job']) ? '' : (string)($_GET['tab'] ?? 'jobs');
         $need = count(array_filter($all, fn($j) => in_array($j['status'], ['draft', 'submitted', 'approved'], true)));
         $topay = count(array_filter($all, fn($j) => $j['status'] === 'approved'));
-        $items = [['jobs', 'home', 'Dashboard', $need ? '<span class="cnt">' . $need . '</span>' : ''], ['pay', 'wallet', 'To pay', $topay ? '<span class="cnt">' . $topay . '</span>' : ''], ['partners', 'users', 'Partners', pf_applicants() ? '<span class="cnt">' . count(pf_applicants()) . ' new</span>' : '<span class="cnt soft">' . count(p2_all()) . '</span>'], ['refer', 'spark', 'Referrals', ''], ['add', 'plus', 'Add project', '']];
+        $items = [['jobs', 'home', 'Dashboard', $need ? '<span class="cnt">' . $need . '</span>' : ''], ['pay', 'wallet', 'To pay', $topay ? '<span class="cnt">' . $topay . '</span>' : ''], ['partners', 'users', 'Partners', pf_applicants() ? '<span class="cnt">' . count(pf_applicants()) . ' new</span>' : '<span class="cnt soft">' . count(p2_all()) . '</span>'], ['refer', 'spark', 'Referrals', ''], ['expenses', 'receipt', 'Expenses', function_exists('ex_pending_count') && ex_pending_count() ? '<span class="cnt">' . ex_pending_count() . '</span>' : ''], ['add', 'plus', 'Add project', '']];
         $side = '<aside class="snav"><div class="logo">' . ui_brand() . '<span class="chip t-blue" style="background:rgba(59,130,246,.2);color:#BFDBFE">Ops</span></div><div class="lbl">Work orders</div>'
             . implode('', array_map(fn($i) => '<a class="' . ($tab === $i[0] ? 'on' : '') . '" href="' . e($u . '&tab=' . $i[0]) . '">' . ui_i($i[1], 19) . $i[2] . $i[3] . '</a>', $items))
             . '<div class="lbl">Links</div><a href="' . e($C['portal_url']) . '" target="_blank">' . ui_i('briefcase', 19) . 'Partner app</a><a href="https://dashboard.stripe.com" target="_blank" rel="noopener">' . ui_i('receipt', 19) . 'Stripe</a><a href="/admin/calendar.php">' . ui_i('spark', 19) . 'Check-outs</a>'
@@ -97,6 +97,7 @@ function go(string $to, string $flash): never { $_SESSION['flash'] = $flash; hea
 
 /* ---------- images for admin ---------- */
 if (isset($_GET['img'], $_GET['job'])) img_send(j2_dir((string)$_GET['job']) . '/' . basename((string)$_GET['img']));
+if (isset($_GET['eximg']) && function_exists('ex_all')) { $x = ex_all()[(string)$_GET['eximg']] ?? null; if ($x && $x['receipt'] !== '') img_send(ex_dir() . '/' . basename($x['receipt'])); http_response_code(404); exit; }
 if (isset($_GET['apimg'], $_GET['f'])) img_send(pf_photo_dir((string)$_GET['apimg']) . '/' . basename((string)$_GET['f']));
 if (isset($_GET['csprev'])) { $c = cs_db()[(string)$_GET['csprev']] ?? null; if (!$c) { http_response_code(404); exit('No case study.'); }
     header('Content-Type: text/html; charset=utf-8');
@@ -107,6 +108,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals(csrf3(), (string)($_POST['csrf'] ?? ''))) shell3('<div class="card p">Session expired. <a href="' . e($u) . '">Reload</a></div>');
     $act = (string)($_POST['act'] ?? ''); $code = (string)($_POST['code'] ?? ''); $note = trim(mb_substr((string)($_POST['note'] ?? ''), 0, 800));
     $back = $u . '&job=' . rawurlencode($code);
+
+    if ($act === 'ex_add') {
+        $amt = (int)($_POST['amount'] ?? 0); $what = trim(mb_substr((string)($_POST['what'] ?? ''), 0, 200)); $cat = isset(EX_CATS[$_POST['cat'] ?? '']) ? (string)$_POST['cat'] : 'other';
+        if ($amt <= 0 || $what === '') go($u . '&tab=expenses', 'Enter what it was for and the amount.');
+        $up = $_FILES['receipt'] ?? null; $tmp = ($up && ($up['error'] ?? 1) === UPLOAD_ERR_OK && is_uploaded_file($up['tmp_name'])) ? $up['tmp_name'] : '';
+        $day = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_POST['day'] ?? '')) ? (string)$_POST['day'] : w2_now()->format('Y-m-d');
+        $id = ex_add(['kind' => $cat === 'platform' ? 'platform' : 'own', 'cat' => $cat, 'platform' => trim(mb_substr((string)($_POST['platform'] ?? ''), 0, 40)), 'who' => trim(mb_substr((string)($_POST['who'] ?? ''), 0, 80)), 'what' => $what, 'amount' => $amt, 'day' => $day,
+            'job' => trim(mb_substr((string)($_POST['job'] ?? ''), 0, 40)), 'link' => filter_var((string)($_POST['link'] ?? ''), FILTER_VALIDATE_URL) ? (string)$_POST['link'] : '', 'status' => 'paid', 'by' => 'jake'], $tmp);
+        go($u . '&tab=expenses', $id === '' ? 'That receipt photo could not be read. Try a JPG or PNG.' : 'Added ' . yen($amt) . '.');
+    }
+    if ($act === 'ex_decide') {
+        $x = ex_all()[(string)($_POST['id'] ?? '')] ?? null; $d = (string)($_POST['decision'] ?? '');
+        if (!$x || $x['kind'] !== 'claim') go($u . '&tab=expenses', 'Not found.');
+        $to = ['approve' => 'approved', 'reject' => 'rejected', 'reimbursed' => 'reimbursed'][$d] ?? '';
+        if ($to === '' || ($to === 'reimbursed' && $x['status'] !== 'approved') || ($to !== 'reimbursed' && $x['status'] !== 'pending')) go($u . '&tab=expenses', 'Nothing changed.');
+        ex_set($x['id'], ['status' => $to, 'note' => $d === 'reject' ? $note : $x['note']]);
+        go($u . '&tab=expenses', ['approved' => 'Approved. It now shows under To pay back.', 'rejected' => 'Not approved.', 'reimbursed' => 'Marked paid back.'][$to]);
+    }
 
     // A paid Stripe invoice from before the automatic link existed: add it as a draft by hand (no emails sent).
     if ($act === 'import_invoice') {
@@ -525,6 +544,10 @@ if (isset($_GET['job']) && ($j = j2_load((string)$_GET['job']))) {
 
 /* ---------- lists ---------- */
 $all = j2_list();
+if ($tab === 'expenses') {
+    if (isset($_GET['csv'])) ex_csv((string)($_GET['month'] ?? ''));
+    shell3($fl . ex_admin_page($u), 'Expenses · eStreet! Ops');
+}
 if ($tab === 'pay') {
     $due = array_filter($all, fn($j) => $j['status'] === 'approved'); usort($due, fn($a, $b) => strcmp($a['pay_due'], $b['pay_due']));
     $rows = '';

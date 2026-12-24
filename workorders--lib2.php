@@ -593,3 +593,4 @@ require_once __DIR__ . '/ui2.php';
 require_once __DIR__ . '/cust2.php';
 require_once __DIR__ . '/pf2.php';
 require_once __DIR__ . '/rf2.php';
+if (is_file(__DIR__ . '/ex2.php')) require_once __DIR__ . '/ex2.php';
