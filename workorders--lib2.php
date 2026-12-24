@@ -597,3 +597,4 @@ require_once __DIR__ . '/rf2.php';
 if (is_file(__DIR__ . '/ex2.php')) require_once __DIR__ . '/ex2.php';
 if (is_file(__DIR__ . '/adj2.php')) require_once __DIR__ . '/adj2.php';
 if (is_file(__DIR__ . '/av2.php')) require_once __DIR__ . '/av2.php';
+if (is_file(__DIR__ . '/pe2.php')) require_once __DIR__ . '/pe2.php';

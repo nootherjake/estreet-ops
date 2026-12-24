@@ -109,6 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $act = (string)($_POST['act'] ?? ''); $code = (string)($_POST['code'] ?? ''); $note = trim(mb_substr((string)($_POST['note'] ?? ''), 0, 800));
     $back = $u . '&job=' . rawurlencode($code);
 
+    if (function_exists('pe_admin_act') && ($r = pe_admin_act($act)) !== null) go($u . '&tab=partners', $r);
     if (function_exists('av_admin_act') && ($r = av_admin_act($act)) !== null) go($u . '&tab=schedule', $r);
     if (function_exists('adj_admin_act') && ($r = adj_admin_act($act, $code)) !== null) go($back, $r);
     if ($act === 'ex_add') {
@@ -617,6 +618,7 @@ function pf_apps_card(): string {
         . '<div style="margin-top:10px"><div class="muted">Approve them for:</div>' . pf_trades_form($em, $p, 'hid', 'pf_approve', 'Approve and email sign-in link') . ' <form method="post" style="display:inline" onsubmit="return confirm(\'Decline this application? No email is sent.\')">' . hid(['act' => 'pf_decline', 'email' => $em]) . '<button class="w">Decline</button></form></div></div>';
     return ui_card('users', 'Partner applications', count($apps) . ' waiting. They get no offers until you approve. Approving emails them a sign-in link.', $h, 'c-amber');
 }
+if ($tab === 'pedit' && function_exists('pe_page')) shell3($fl . pe_page($u, strtolower((string)($_GET['p'] ?? ''))), 'Edit profile · eStreet! Ops');
 if ($tab === 'partners') {
     $rows = '';
     foreach (p2_all() as $em => $p) {
@@ -624,7 +626,7 @@ if ($tab === 'partners') {
         $paidTotal = array_sum(array_map('j2_total', array_filter($all, fn($j) => $j['assigned'] === $em && $j['status'] === 'paid')));
         $rows .= '<tr><td><b>' . e($p['name']) . '</b><br><span class="muted">' . e($em) . (!empty($p['invoice_no']) ? '<br>' . e($p['invoice_no']) : '') . '</span>' . (!empty($p['profile']) ? '<details><summary class="muted">Work, areas and prices</summary>' . pf_summary($p, $u . '&apimg=' . rawurlencode($em) . '&f=') . '<div class="muted" style="margin-top:6px">Gets offers for:</div>' . pf_trades_form($em, $p, 'hid', 'pf_trades', 'Save') . '</details>' : '') . pf_ins_chip($p) . '</td><td>' . e(bank_mask($b))
             . ($pend ? '<div class="warn">New details waiting:<br><b>' . e("{$pend['bank']} {$pend['branch']} {$pend['type']} {$pend['number']} {$pend['holder']}") . '</b><br><span class="muted">Check with ' . e($p['name']) . ' before approving.</span><form method="post" style="display:inline">' . hid(['act' => 'bank', 'email' => $em, 'decision' => 'approve']) . '<button class="g">Approve</button></form><form method="post" style="display:inline">' . hid(['act' => 'bank', 'email' => $em, 'decision' => 'reject']) . '<button class="w">Reject</button></form></div>' : '')
-            . '</td><td>' . yen($paidTotal) . ' paid</td><td><a class="b w sm" target="_blank" href="' . e(viewas_link($em)) . '">' . ui_i('eye', 15) . 'See what they see</a> <form method="post" style="display:inline">' . hid(['act' => 'partner_active', 'email' => $em, 'on' => empty($p['active']) ? '1' : '0']) . '<button class="w">' . (empty($p['active']) ? 'Turn on' : 'Pause new projects') . '</button></form></td></tr>';
+            . '</td><td>' . yen($paidTotal) . ' paid</td><td><a class="b k sm" href="' . e($u . '&tab=pedit&p=' . rawurlencode($em)) . '">' . ui_i('file', 15) . 'Edit profile</a> <a class="b w sm" target="_blank" href="' . e(viewas_link($em)) . '">' . ui_i('eye', 15) . 'See what they see</a> <form method="post" style="display:inline">' . hid(['act' => 'partner_active', 'email' => $em, 'on' => empty($p['active']) ? '1' : '0']) . '<button class="w">' . (empty($p['active']) ? 'Turn on' : 'Pause new projects') . '</button></form></td></tr>';
     }
     shell3($fl . ph3('Team', 'Partners', 'Partners sign in at <a href="' . e($C['portal_url']) . '" target="_blank">' . e($C['portal_url']) . '</a> with their email. Bank changes are only used after you approve them here.')
         . pf_apps_card() . ui_card('users', 'Your partners', count(p2_all()) . ' in total · ' . count(p2_active()) . ' active', '<table class="l">' . $rows . '</table>', 'c-blue')
