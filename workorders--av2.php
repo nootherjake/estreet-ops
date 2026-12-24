@@ -36,8 +36,35 @@ function av_weekly(string $em): ?array {
     $o = []; foreach (array_keys(PF_DAYS) as $n) $o[(string)$n] = array_values(array_intersect(array_keys(AV_SLOTS), (array)($w[$n] ?? []))); return $o;
 }
 function av_dow_n(string $day): string { return (string)(new DateTime($day, av_tz()))->format('N'); }
+/** Away periods: [{id, from, to, note}]. A day inside one is blocked whatever else is set. */
+function av_blocks(string $em): array { $b = av_all()[strtolower($em)]['_blocks'] ?? []; return is_array($b) ? array_values($b) : []; }
+function av_blocked(string $em, string $day): ?array { foreach (av_blocks($em) as $b) if ($day >= $b['from'] && $day <= $b['to']) return $b; return null; }
+function av_block_add(string $em, string $from, string $to, string $note): string {
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) return 'Choose both dates.';
+    if ($to < $from) return 'The end date is before the start date.';
+    $em = strtolower($em); $h = fopen(w2_data('avail.json.lock'), 'c'); flock($h, LOCK_EX);
+    try { $all = w2_read('avail.json', []); $all[$em]['_blocks'][] = ['id' => bin2hex(random_bytes(4)), 'from' => $from, 'to' => $to, 'note' => trim(mb_substr($note, 0, 120))]; w2_write('avail.json', $all); }
+    finally { flock($h, LOCK_UN); fclose($h); }
+    return '';
+}
+function av_block_del(string $em, string $id): void {
+    $em = strtolower($em); $h = fopen(w2_data('avail.json.lock'), 'c'); flock($h, LOCK_EX);
+    try { $all = w2_read('avail.json', []); $all[$em]['_blocks'] = array_values(array_filter($all[$em]['_blocks'] ?? [], fn($b) => $b['id'] !== $id)); w2_write('avail.json', $all); }
+    finally { flock($h, LOCK_UN); fclose($h); }
+}
+function av_block_txt(array $b): string { return $b['from'] . ($b['to'] !== $b['from'] ? ' to ' . $b['to'] : '') . ($b['note'] !== '' ? ' (' . $b['note'] . ')' : ''); }
+/** Admin actions from the Schedule tab. Returns a flash message, or null if the action is not ours. */
+function av_admin_act(string $act): ?string {
+    if ($act === 'av_block_add') {
+        $em = strtolower((string)($_POST['who'] ?? '')); if (!p2_get($em)) return 'Choose a partner.';
+        $err = av_block_add($em, (string)($_POST['from'] ?? ''), (string)($_POST['to'] ?? ''), (string)($_POST['note'] ?? '')); return $err !== '' ? $err : p2_name($em) . ' is blocked for those dates. No offers go to them.';
+    }
+    if ($act === 'av_block_del') { av_block_del((string)($_POST['who'] ?? ''), (string)($_POST['id'] ?? '')); return 'Block removed.'; }
+    return null;
+}
 /** Slots for that day: a change they made for that date, else their usual week; null if neither is set. */
 function av_state(string $em, string $day): ?array {
+    if (av_blocked($em, $day)) return [];
     $a = av_all()[strtolower($em)][$day] ?? null;
     if (is_array($a)) return array_values(array_intersect(array_keys(AV_SLOTS), $a));
     $w = av_weekly($em); return $w === null ? null : $w[av_dow_n($day)];
@@ -60,7 +87,7 @@ function av_save(string $em, array $post): int {
     $h = fopen(w2_data('avail.json.lock'), 'c'); flock($h, LOCK_EX);
     try {
         $all = w2_read('avail.json', []); $mine = $all[$em] ?? [];
-        foreach (array_keys($mine) as $d) if ($d !== '_weekly' && $d < av_today()) unset($mine[$d]);
+        foreach (array_keys($mine) as $d) if ($d[0] !== '_' && $d < av_today()) unset($mine[$d]);
         $weekly = isset($mine['_weekly']) ? av_weekly($em) : null;
         foreach ($dates as $d) {
             if (!isset($post['seen'][$d])) continue;
@@ -68,7 +95,7 @@ function av_save(string $em, array $post): int {
             $base = $weekly !== null ? $weekly[av_dow_n($d)] : null;
             if ($base !== null && $base === $set) unset($mine[$d]); else $mine[$d] = $set;
         }
-        $keep = $mine['_weekly'] ?? null; unset($mine['_weekly']); ksort($mine); if ($keep !== null) $mine['_weekly'] = $keep;
+        $keep = array_filter($mine, fn($k) => $k[0] === '_', ARRAY_FILTER_USE_KEY); $mine = array_filter($mine, fn($k) => $k[0] !== '_', ARRAY_FILTER_USE_KEY); ksort($mine); $mine += $keep;
         $all[$em] = $mine; w2_write('avail.json', $all);
     } finally { flock($h, LOCK_UN); fclose($h); }
     return $n;
@@ -102,6 +129,7 @@ function av_fit(array $partner, array $j): string {
     $prof = $partner['profile'] ?? []; $em = strtolower((string)($partner['email'] ?? ''));
     $day = (string)($j['day'] ?? '');
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) && $em !== '') {
+        if ($bl = av_blocked($em, $day)) return 'away ' . av_block_txt($bl);
         $st = av_state($em, $day);
         if ($st !== null) {
             $slot = av_slot_of((string)($j['time'] ?? ''));
@@ -151,6 +179,9 @@ function av_portal_page(string $em, string $csrf, string $self): string {
     }
     $d2 .= '</table><button class="k" type="submit" style="margin-top:12px">Save changes · 保存</button></form>';
     $h .= ui_card('clock', 'Days off or different hours', '休み・時間の変更', '<p class="muted" style="margin:0 0 10px">Only for the next 14 days: untick a day you are away, or add a day you can work. Everything else follows your usual week. · 今後14日間の休みや、いつもと違う日だけ変更してください。それ以外はいつもの稼働日時になります。</p>' . $d2, 'c-blue');
+    $away = '<form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><input type="hidden" name="csrf" value="' . e($csrf) . '"><input type="hidden" name="act" value="avail_away"><label>From · から<input type="date" name="from" required></label><label>To · まで<input type="date" name="to" required></label><label>Note · メモ (optional)<input type="text" name="note" maxlength="120"></label><button class="k" type="submit">Add · 追加</button></form>';
+    $rows = ''; foreach (av_blocks($em) as $b) if ($b['to'] >= av_today()) $rows .= '<tr><td>' . e(av_block_txt($b)) . '</td><td><form method="post" style="display:inline"><input type="hidden" name="csrf" value="' . e($csrf) . '"><input type="hidden" name="act" value="avail_away_del"><input type="hidden" name="id" value="' . e($b['id']) . '"><button class="b w sm" type="submit">Remove · 削除</button></form></td></tr>';
+    $h .= ui_card('pin', 'Away for longer', '長期不在', '<p class="muted" style="margin:0 0 10px">Holiday, travel or a break: block a period and we send you nothing in it. · 旅行や休みの期間を登録すると、その間は案件をご案内しません。</p>' . $away . ($rows !== '' ? '<table class="l" style="margin-top:12px">' . $rows . '</table>' : ''), 'c-amber');
     return $h;
 }
 
@@ -178,11 +209,12 @@ function av_admin_page(string $u): string {
     $t .= '</tr>';
     foreach ($list as $em => $p) {
         $prof = $p['profile'] ?? [];
-        $t .= '<tr><td><b>' . e($p['name']) . '</b>' . (!empty($prof['station']) ? '<br><span class="muted">' . e($prof['station']) . (!empty($prof['range_min']) ? ' · ' . (int)$prof['range_min'] . ' min' : '') . '</span>' : '') . '<br><a class="muted" href="' . e($base . '&who=' . rawurlencode($em) . '&wk=' . $wk) . '">only this partner</a></td>';
+        $t .= '<tr><td><b>' . e($p['name']) . '</b>' . (!empty($prof['station']) ? '<br><span class="muted">' . e($prof['station']) . (!empty($prof['range_min']) ? ' · ' . (int)$prof['range_min'] . ' min' : '') . '</span>' : '') . (($ab = array_values(array_filter(av_blocks($em), fn($b) => $b['to'] >= av_today()))) ? '<br><span style="color:#991B1B;font-size:12px;font-weight:700">away ' . e(av_block_txt($ab[0])) . '</span>' : '') . '<br><a class="muted" href="' . e($base . '&who=' . rawurlencode($em) . '&wk=' . $wk) . '">only this partner</a></td>';
         foreach ($dates as $d) {
             $st = av_state($em, $d); $bk = '';
             foreach ($jobs as $j) if (strtolower((string)($j['assigned'] ?? '')) === $em && ($j['day'] ?? '') === $d && in_array($j['status'] ?? '', ['assigned', 'in_progress', 'paused', 'submitted', 'approved'], true)) $bk .= '<div style="font-size:12px;font-weight:700;color:#1D4ED8">' . e(($j['time'] ?? '') . ' ' . $j['code']) . '</div>';
-            $t .= '<td>' . av_chips($st) . $bk . '</td>';
+            $bl = av_blocked($em, $d);
+            $t .= '<td>' . ($bl ? '<span title="' . e($bl['note']) . '" style="display:inline-block;padding:1px 7px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:12px;font-weight:700">away</span>' . ($bl['note'] !== '' ? '<div class="muted" style="font-size:11px">' . e($bl['note']) . '</div>' : '') : av_chips($st)) . $bk . '</td>';
         }
         $t .= '</tr>';
     }
@@ -203,7 +235,13 @@ function av_admin_page(string $u): string {
         }
         $free .= $rows !== '' ? '<table class="l" style="margin-top:12px"><tr><th>Partner</th><th>Home station</th><th>Short notice</th><th>Phone</th></tr>' . $rows . '</table>' : ui_empty('users', 'Nobody is free then.', 'その時間に対応できる人はいません。');
     }
-    return ph3('Partners · 協力会社', 'Schedule', 'Who is free, and who is booked.') . ui_card('calendar', $who ? p2_name($who) : 'Everyone', $who ? 'One partner' : 'All active partners · 全員', $h . $t, 'c-blue') . ui_card('users', 'Who is free for a project?', '空いているのは誰?', $free, 'c-green');
+    $blk = '<form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">' . hid(['act' => 'av_block_add']) . '<label>Partner<select name="who">';
+    foreach ($partners as $em => $p) $blk .= '<option value="' . e($em) . '">' . e($p['name']) . '</option>';
+    $blk .= '</select></label><label>From<input type="date" name="from" required></label><label>To<input type="date" name="to" required></label><label>Note (optional)<input type="text" name="note" maxlength="120" placeholder="e.g. away, back 8 Jan"></label><button class="k" type="submit">Block these dates</button></form>';
+    $cur = '';
+    foreach (p2_all() as $em => $p) foreach (av_blocks($em) as $b) if ($b['to'] >= av_today()) $cur .= '<tr><td><b>' . e($p['name']) . '</b></td><td>' . e(av_block_txt($b)) . '</td><td><form method="post" style="display:inline">' . hid(['act' => 'av_block_del', 'who' => $em, 'id' => $b['id']]) . '<button class="b w sm" type="submit">Remove</button></form></td></tr>';
+    $blk .= $cur !== '' ? '<table class="l" style="margin-top:12px"><tr><th>Partner</th><th>Blocked</th><th></th></tr>' . $cur . '</table>' : '';
+    return ph3('Partners · 協力会社', 'Schedule', 'Who is free, and who is booked.') . ui_card('calendar', $who ? p2_name($who) : 'Everyone', $who ? 'One partner' : 'All active partners · 全員', $h . $t, 'c-blue') . ui_card('users', 'Who is free for a project?', '空いているのは誰?', $free, 'c-green') . ui_card('clock', 'Away or blocked dates', '不在・受付停止の期間', '<p class="muted" style="margin:0 0 10px">For a partner who is away for a longer time. They get no offers on those days.</p>' . $blk, 'c-blue');
 }
 
 /* ---------- public: open slots for the booking form (no names, no counts) ---------- */

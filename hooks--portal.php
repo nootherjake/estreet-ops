@@ -465,6 +465,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $tab = 'profile';
     }
     if ($act === 'avail_week' && function_exists('av_week_save')) { av_week_save($em, $_POST); $msg = flash('Saved your usual week. · いつもの稼働日時を保存しました。'); $tab = 'avail'; }
+    if ($act === 'avail_away' && function_exists('av_block_add')) { $err = av_block_add($em, (string)($_POST['from'] ?? ''), (string)($_POST['to'] ?? ''), (string)($_POST['note'] ?? '')); $msg = $err !== '' ? flash($err, true) : flash('Saved. We will not offer you projects on those days. · 保存しました。その期間は案件をご案内しません。'); $tab = 'avail'; }
+    if ($act === 'avail_away_del' && function_exists('av_block_del')) { av_block_del($em, (string)($_POST['id'] ?? '')); $msg = flash('Removed. · 削除しました。'); $tab = 'avail'; }
     if ($act === 'avail_save' && function_exists('av_save')) {
         $n = av_save($em, $_POST); $msg = flash('Saved ' . $n . ' days. · ' . $n . '日分を保存しました。'); $tab = 'avail';
     }

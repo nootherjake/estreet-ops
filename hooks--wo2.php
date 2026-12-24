@@ -109,6 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $act = (string)($_POST['act'] ?? ''); $code = (string)($_POST['code'] ?? ''); $note = trim(mb_substr((string)($_POST['note'] ?? ''), 0, 800));
     $back = $u . '&job=' . rawurlencode($code);
 
+    if (function_exists('av_admin_act') && ($r = av_admin_act($act)) !== null) go($u . '&tab=schedule', $r);
     if (function_exists('adj_admin_act') && ($r = adj_admin_act($act, $code)) !== null) go($back, $r);
     if ($act === 'ex_add') {
         $amt = (int)($_POST['amount'] ?? 0); $what = trim(mb_substr((string)($_POST['what'] ?? ''), 0, 200)); $cat = isset(EX_CATS[$_POST['cat'] ?? '']) ? (string)$_POST['cat'] : 'other';
