@@ -53,7 +53,7 @@ function shell3(string $inner, string $title = 'eStreet! Work orders'): never {
         $all = j2_list(); $tab = isset($_GET['job']) ? '' : (string)($_GET['tab'] ?? 'jobs');
         $need = count(array_filter($all, fn($j) => in_array($j['status'], ['draft', 'submitted', 'approved'], true)));
         $topay = count(array_filter($all, fn($j) => $j['status'] === 'approved'));
-        $items = [['jobs', 'home', 'Dashboard', $need ? '<span class="cnt">' . $need . '</span>' : ''], ['pay', 'wallet', 'To pay', $topay ? '<span class="cnt">' . $topay . '</span>' : ''], ['partners', 'users', 'Partners', pf_applicants() ? '<span class="cnt">' . count(pf_applicants()) . ' new</span>' : '<span class="cnt soft">' . count(p2_all()) . '</span>'], ['refer', 'spark', 'Referrals', ''], ['expenses', 'receipt', 'Expenses', function_exists('ex_pending_count') && ex_pending_count() ? '<span class="cnt">' . ex_pending_count() . '</span>' : ''], ['add', 'plus', 'Add project', '']];
+        $items = [['jobs', 'home', 'Dashboard', $need ? '<span class="cnt">' . $need . '</span>' : ''], ['pay', 'wallet', 'To pay', $topay ? '<span class="cnt">' . $topay . '</span>' : ''], ['partners', 'users', 'Partners', pf_applicants() ? '<span class="cnt">' . count(pf_applicants()) . ' new</span>' : '<span class="cnt soft">' . count(p2_all()) . '</span>'], ['schedule', 'calendar', 'Schedule', ''], ['refer', 'spark', 'Referrals', ''], ['expenses', 'receipt', 'Expenses', function_exists('ex_pending_count') && ex_pending_count() ? '<span class="cnt">' . ex_pending_count() . '</span>' : ''], ['add', 'plus', 'Add project', '']];
         $side = '<aside class="snav"><div class="logo">' . ui_brand() . '<span class="chip t-blue" style="background:rgba(59,130,246,.2);color:#BFDBFE">Ops</span></div><div class="lbl">Work orders</div>'
             . implode('', array_map(fn($i) => '<a class="' . ($tab === $i[0] ? 'on' : '') . '" href="' . e($u . '&tab=' . $i[0]) . '">' . ui_i($i[1], 19) . $i[2] . $i[3] . '</a>', $items))
             . '<div class="lbl">Links</div><a href="' . e($C['portal_url']) . '" target="_blank">' . ui_i('briefcase', 19) . 'Partner app</a><a href="https://dashboard.stripe.com" target="_blank" rel="noopener">' . ui_i('receipt', 19) . 'Stripe</a><a href="/admin/calendar.php">' . ui_i('spark', 19) . 'Check-outs</a>'
@@ -546,6 +546,7 @@ if (isset($_GET['job']) && ($j = j2_load((string)$_GET['job']))) {
 
 /* ---------- lists ---------- */
 $all = j2_list();
+if ($tab === 'schedule' && function_exists('av_admin_page')) shell3($fl . av_admin_page($u), 'Schedule · eStreet! Ops');
 if ($tab === 'expenses') {
     if (isset($_GET['csv'])) ex_csv((string)($_GET['month'] ?? ''));
     shell3($fl . ex_admin_page($u), 'Expenses · eStreet! Ops');

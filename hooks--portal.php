@@ -10,6 +10,12 @@ header('X-Robots-Tag: noindex, nofollow');
 header('Referrer-Policy: same-origin');
 header('X-Frame-Options: DENY');
 $C = w2_cfg();
+if (isset($_GET['slots']) && function_exists('av_public')) {
+    // Public: open times only (no names, no counts) for the booking form.
+    header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: public, max-age=300');
+    $o = $_SERVER['HTTP_ORIGIN'] ?? ''; if (preg_match('~^https://(www\.)?estreet\.jp$~', $o)) header('Access-Control-Allow-Origin: ' . $o);
+    echo json_encode(['updated' => date('c'), 'open' => (object)av_public()]); exit;
+}
 $self = strtok($_SERVER['REQUEST_URI'] ?? '', '?') ?: '/hooks/portal.php';
 
 const REASONS2 = [
@@ -39,7 +45,7 @@ function shell2(string $inner, string $title = 'eStreet! partner portal', ?strin
     $tabs = '';
     if ($P && $tab !== null) {
         $t = fn($k, $ic, $l, $ja) => '<a class="' . ($tab === $k ? 'on' : '') . '" href="' . e($self . '?tab=' . $k) . '">' . ui_i($ic, 20) . '<span>' . $l . '</span><small>' . $ja . '</small></a>';
-        $tabs = '<nav class="tabbar noprint">' . $t('jobs', 'briefcase', 'Projects', '案件') . $t('pay', 'wallet', 'Payouts', '支払') . $t('profile', 'user', 'Me', '登録情報') . '</nav>';
+        $tabs = '<nav class="tabbar noprint">' . $t('jobs', 'briefcase', 'Projects', '案件') . $t('avail', 'calendar', 'Free', '空き') . $t('pay', 'wallet', 'Payouts', '支払') . $t('profile', 'user', 'Me', '登録情報') . '</nav>';
     }
     echo ui_head($title) . '<body>' . $bar . '<main class="wrap fade-in">' . $inner . '</main>' . $tabs . upload_js() . '</body></html>';
     exit;
@@ -458,6 +464,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         else { p2_update($em, function (&$p) use ($inv) { $p['invoice_no'] = $inv; }); $msg = flash('Saved. 保存しました。'); }
         $tab = 'profile';
     }
+    if ($act === 'avail_save' && function_exists('av_save')) {
+        $n = av_save($em, $_POST); $msg = flash('Saved ' . $n . ' days. · ' . $n . '日分を保存しました。'); $tab = 'avail';
+    }
     if ($act === 'exp_claim') {
         $what = trim(mb_substr((string)($_POST['what'] ?? ''), 0, 200)); $amt = (int)($_POST['amount'] ?? 0); $cat = isset(EX_CATS[$_POST['cat'] ?? '']) && $_POST['cat'] !== 'platform' ? (string)$_POST['cat'] : 'other';
         $up = $_FILES['receipt'] ?? null; $tmp = ($up && ($up['error'] ?? 1) === UPLOAD_ERR_OK && is_uploaded_file($up['tmp_name'])) ? $up['tmp_name'] : '';
@@ -528,6 +537,10 @@ if ($tab === 'jobs') {
         . ui_card('spark', 'Projects you can take', '受けられる案件', $offers ? $list($offers) : ui_empty('briefcase', 'None right now. We will email you when one comes in.', '現在ありません。新しい案件はメールでお知らせします。'), 'c-blue', $offers ? ui_chip(count($offers) . ' new', 'blue') : '')
         . ui_card('calendar', 'Your upcoming projects', '予定の案件', $up ? $list(array_reverse($up)) : ui_empty('calendar', 'None. · ありません。'), 'c-green')
         . ui_card('checkc', 'Finished projects', '完了した案件', $done ? $list($done) : ui_empty('checkc', 'None yet. · まだありません。')), 'eStreet! partner', 'jobs');
+}
+
+if ($tab === 'avail' && function_exists('av_portal_page')) {
+    shell2($msg . '<section class="hero" style="padding:22px 24px"><div class="eyebrow">Free times · 空き時間</div><h1 style="margin-top:6px">Set your week</h1><div class="sub">When can you work? · いつ稼働できますか?</div></section>' . av_portal_page($em, csrf2(), $self), 'eStreet! partner', 'avail');
 }
 
 if ($tab === 'pay') {

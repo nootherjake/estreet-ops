@@ -62,6 +62,7 @@ function pf_parse(array $in, bool $full): array {
         'lead' => isset(PF_LEAD[$in['lead'] ?? '']) ? $in['lead'] : 'next',
         'days' => array_values(array_intersect(array_keys(PF_DAYS), (array)($in['days'] ?? []))),
         'hours' => pf_str($in, 'hours', 60),
+        'station' => pf_str($in, 'station', 60), 'range_min' => max(0, min(300, (int)pf_int($in['range_min'] ?? ''))), 'rush' => pf_str($in, 'rush', 300),
         'trades' => array_values(array_intersect(array_keys(PF_TRADES), (array)($in['trades'] ?? []))),
         'eng' => array_values(array_intersect(array_keys(PF_ENG), (array)($in['eng'] ?? []))),
         'wh' => ['hour' => pf_int($in['wh_hour'] ?? ''), 'day' => pf_int($in['wh_day'] ?? ''), 'month' => pf_int($in['wh_month'] ?? ''), 'do' => array_values(array_intersect(array_keys(PF_WH), (array)($in['wh_do'] ?? []))), 'veh' => array_values(array_intersect(array_keys(PF_VEH), (array)($in['wh_veh'] ?? []))), 'forklift' => ($in['forklift'] ?? '') === 'yes'],
@@ -138,7 +139,11 @@ function pf_form(array $p, bool $full): string {
     $h .= '</div><div class="grid" style="margin-top:8px"><div><div class="muted">Shortest notice you need · 最短の受付</div><select name="lead">';
     foreach (PF_LEAD as $k => [$en, $ja]) $h .= '<option value="' . $k . '"' . (($p['lead'] ?? 'next') === $k ? ' selected' : '') . '>' . e("$en · $ja") . '</option>';
     $h .= '</select></div><div><div class="muted">People you can send · 稼働可能な人数</div><input type="number" name="staff" min="0" value="' . e($p['staff'] ?? '') . '" placeholder="e.g. 5"></div>'
-        . '<div><div class="muted">Working hours · 対応時間</div><input type="text" name="hours" value="' . $v('hours') . '" placeholder="e.g. 8:00-20:00"></div></div><div class="muted">Days you work · 対応曜日</div><div>';
+        . '<div><div class="muted">Working hours · 対応時間</div><input type="text" name="hours" value="' . $v('hours') . '" placeholder="e.g. 8:00-20:00"></div></div>'
+        . '<div class="grid" style="margin-top:8px"><div><div class="muted">Nearest station to you · 最寄駅</div><input type="text" name="station" value="' . $v('station') . '" placeholder="e.g. Ojima / 大島"></div>'
+        . '<div><div class="muted">Longest trip you will make, in minutes · 移動の上限（分）</div><input type="number" name="range_min" min="0" max="300" value="' . e($p['range_min'] ?? '') . '" placeholder="e.g. 60"></div></div>'
+        . '<div class="muted" style="margin-top:8px">Stations or areas you can reach at short notice (within 2 days), separated by commas · 直前でも対応できる駅・エリア（2日以内、カンマ区切り）</div><input type="text" name="rush" value="' . $v('rush') . '" placeholder="e.g. Ojima, Kameido, Funabori, Koto-ku, Edogawa-ku">'
+        . '<div class="muted" style="margin-top:8px">Days you work · 対応曜日</div><div>';
     foreach (PF_DAYS as $k => [$en, $ja]) $h .= $chk('days', $k, in_array((string)$k, array_map('strval', $p['days'] ?? array_keys(PF_DAYS)), true), e("$en $ja"));
     $h .= '</div>';
 
@@ -253,6 +258,7 @@ function pf_trades_ok(array $partner): array {
 }
 /** [fits?, reason in English]. Partners without a profile always fit. */
 function pf_fit(array $partner, array $j): array {
+    if (function_exists('av_fit') && ($why = av_fit($partner, $j)) !== '') return [false, $why];
     $prof = $partner['profile'] ?? null; if (!$prof) return [true, ''];
     $trade = PF_TYPE_TRADE[$j['type'] ?? ''] ?? null;
     if (!$trade) return [false, 'other projects go to the core team only'];
