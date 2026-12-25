@@ -62,12 +62,40 @@ function j2_guess_type(string $text): string {
     return 'OT';
 }
 
+/** Inspection and sampling jobs (warehouse, lot acceptance, condition survey). */
+function j2_inspection_text(string $type, string $text): bool {
+    return $type === 'WH' && (bool)preg_match('/inspect|QC|survey|sampling|carton|lot accept|検品|検査|サンプリング|ロット/iu', $text);
+}
+function j2_is_inspection(array $j): bool {
+    return j2_inspection_text((string)($j['type'] ?? ''), implode(' ', (array)($j['items'] ?? [])) . ' ' . ($j['det_en'] ?? '') . ' ' . ($j['name'] ?? '') . ' ' . ($j['partner_note'] ?? ''));
+}
+function j2_inspection_tasks(): array {
+    return [
+        ['Check in with the warehouse contact and confirm the PO and carton labels match the packing list', '倉庫の担当者に到着を伝え、発注番号と段ボールのラベルが梱包明細と一致することを確認'],
+        ['Pick the sample cartons from different pallets and positions', '抽出する段ボールを、異なるパレット・位置から選ぶ'],
+        ['Photograph each carton label before opening, then the contents as found', '開封前に各段ボールのラベルを撮影し、中身を現状のまま撮影'],
+        ['Close-up photos, with a scale, of any stain, damage or other concern', '汚れ・破損など気になる点は、スケールを添えて接写'],
+        ['Record each carton: ID, count against the packing list, and condition', '段ボールごとに、番号・梱包明細との数量差・状態を記録'],
+        ['Reseal, mark as inspected and restack', '再梱包し、検査済みの印を付けて積み直し'],
+        ['Send the photos and the record sheet the same day', '当日中に写真と記録表を送信'],
+    ];
+}
+function j2_inspection_rules(): array {
+    return ['Inspection rules', '検査時の注意', "Report only what you can see. For stains, write \"visible signs consistent with mould\" and never name a cause.\nDo not move or throw out stock beyond the plan.\nFindings go to eStreet only. Do not discuss them with the client or anyone at the site.\n目視で確認できたことのみ報告してください。汚れは「カビと思われる目視上の兆候」と記載し、原因は断定しないでください。\n計画以外の在庫の移動・廃棄はしないでください。\n結果は当社にのみ報告し、お客様や現場の方とは共有しないでください。"];
+}
+/** Admin only: indicative pay for inspection days (internal guide, not a promise to partners). */
+function j2_pay_guide_html(array $j): string {
+    if (!j2_is_inspection($j)) return '';
+    return '<div class="muted" style="margin:4px 0 10px">Pay guide for inspection days (only you see this): inspector ¥13,000 a day, lead inspector ¥16,000 a day, half day ¥7,500, commute included. About 13 cartons per person per day.</div>';
+}
+
 /** Starting checklist: the invoice's own lines and scope first, then the template for the project type. */
 function j2_tasks(string $type, array $items, string $detEn): array {
     $t = [];
     foreach ($items as $it) { [$en, $ja] = array_map('trim', array_pad(explode(' / ', $it, 2), 2, '')); $t[] = [$en, $ja]; }
     if ($detEn !== '') foreach (preg_split('/(?<=[.;])\s+|;\s*|:\s+|\n+/u', $detEn) as $s) { $s = trim($s, " .;\t"); if (mb_strlen($s) > 3 && !j2_is_access_note($s)) $t[] = [$s, '']; }
-    foreach (w2_cfg()['types'][$type]['tasks'] ?? [] as $x) $t[] = $x;
+    $insp = j2_inspection_text($type, implode(' ', $items) . ' ' . $detEn);
+    foreach ($insp ? j2_inspection_tasks() : (w2_cfg()['types'][$type]['tasks'] ?? []) as $x) $t[] = $x;
     return j2_checklist(array_map(fn($x) => $x[0] . ($x[1] !== '' ? ' / ' . $x[1] : ''), $t));
 }
 /** Entry and access notes (buzzer, door code, key box, parking...) are details for the partner, not tasks to photograph. */
@@ -458,6 +486,7 @@ function j2_detail_rows(array $j): array {
     $req = trim(trim($j['det_en'] ?? '') . (trim($j['det_ja'] ?? '') !== '' ? "\n" . trim($j['det_ja']) : ''));
     if ($req !== '') $r[] = ['Customer requests', 'お客様のご要望', $req];
     if (trim($j['bring'] ?? '') !== '') $r[] = ['What to bring', '持ち物', trim($j['bring'])];
+    if (j2_is_inspection($j)) $r[] = j2_inspection_rules();
     return $r;
 }
 /* Admin "view as partner": a short-lived signed link, read only in the portal. */
