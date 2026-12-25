@@ -1,7 +1,7 @@
 <?php
 header('Content-Type: text/plain');
-$h='/home/estreetjapan';
-foreach(glob("$h/repositories/*") as $d){echo "repo $d\n"; foreach(['site--business-operations.html','.cpanel.yml','hooks--diag.php'] as $f) echo "  $f ".(file_exists("$d/$f")?date('c',filemtime("$d/$f")).' '.filesize("$d/$f"):'missing')."\n";
- $hd=@file_get_contents("$d/.git/HEAD"); echo "  HEAD ".trim($hd)."\n"; $o=@shell_exec("cd $d && git log --oneline -3 2>&1"); echo "  log: $o\n";}
-$t="$h/public_html/business-operations/index.html";
-echo "target perms ".substr(sprintf('%o',fileperms($t)),-4)." owner ".posix_getpwuid(fileowner($t))['name']." me ".posix_getpwuid(posix_geteuid())['name']."\n";
+$h='/home/estreetjapan'; $d="$h/repositories/estreet-ops";
+$m=['site--business-operations.html'=>'business-operations','site--ja-business-operations.html'=>'ja/business-operations','site--business-operations-property-facilities.html'=>'business-operations/property-facilities','site--ja-business-operations-property-facilities.html'=>'ja/business-operations/property-facilities'];
+foreach($m as $f=>$p){ $t="$h/public_html/$p/index.html"; $src=@file_get_contents("$d/$f");
+ if($src===false||strpos($src,'regular plan')===false&&strpos($src,'定期プラン')===false){echo "$f: source bad\n";continue;}
+ $r=@file_put_contents($t,$src); echo "$f -> $p: ".($r===false?'FAIL '.json_encode(error_get_last()):"ok $r bytes")."\n"; }
