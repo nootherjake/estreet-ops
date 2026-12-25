@@ -172,8 +172,12 @@ function j2_team_txt(array $j): array {
 function j2_adj_ok(array $j): int { return array_sum(array_map(fn($a) => ($a['status'] ?? '') === 'applied' ? (int)$a['amount'] : 0, $j['adjust'] ?? [])); }
 function j2_total(array $j): int { return max(0, (int)($j['pay'] ?? 0) + j2_travel($j) + j2_expenses_ok($j) + j2_crew_lead($j) - j2_adj_ok($j)); }
 function j2_cap_date(array $j): ?string { return $j['day'] ? (new DateTime($j['day']))->modify('+' . w2_cfg()['pay_cap_days'] . ' days')->format('Y-m-d') : null; }
+/** Pay date: one week after the job day, once the checklist photos are approved (if approved later, pay on the approval day). Never later than the cap date. Admin can override per job. */
 function j2_due_from_approval(array $j, DateTime $approved): string {
-    $due = (clone $approved)->modify('+' . w2_cfg()['pay_days'] . ' days')->format('Y-m-d');
+    $appr = (clone $approved)->setTime(0, 0);
+    $due = !empty($j['day']) ? (new DateTime($j['day']))->modify('+7 days') : (clone $appr)->modify('+7 days');
+    if ($due < $appr) $due = clone $appr;
+    $due = $due->format('Y-m-d');
     $cap = j2_cap_date($j);
     return ($cap && $cap < $due) ? $cap : $due;
 }
@@ -313,7 +317,7 @@ function j2_terms(array $j, string $em): array {
         ['Date and place of the work', '役務の提供を受ける日・場所', ($j['day'] ? day_en($j['day']) . ' / ' . day_ja($j['day']) : 'To be confirmed / 調整中') . ($j['time'] ? ' ' . $j['time'] : '') . "\n" . j2_full_addr($j)],
         ['Fee', '報酬の額', yen($j['pay']) . (j2_crew_lead($j) ? "\nPlus " . yen(j2_crew_lead($j)) . " for your team, paid to you to pass on: " . implode(', ', array_map(fn($c) => $c['name'] . ' ' . yen((int)$c['pay']), array_filter(j2_crew($j), fn($c) => ($c['via'] ?? 'lead') === 'lead' && (int)($c['pay'] ?? 0)))) . "\nチーム分 " . yen(j2_crew_lead($j)) . " をあなたにお支払いし、メンバーへお渡しいただきます。" : '') . "\n$ten\n$tja\nApproved expenses with receipts are added. / 領収書のある承認済み立替経費を加算します。"],
         ['Inspection', '検査完了日', 'We check your completion photos within ' . $c['review_days'] . ' days of you sending them.' . "\n完了写真の送信から" . $c['review_days'] . '日以内に検査を完了します。'],
-        ['Payment date', '支払期日', $c['pay_days'] . ' days after we approve your completion photos' . ($cap ? ", and no later than $cap" : '') . ".\n完了写真の承認日から" . $c['pay_days'] . '日後' . ($cap ? "（遅くとも{$cap}まで）" : '') . '。'],
+        ['Payment date', '支払期日', 'One week after the job date, once we have approved your completion photos' . ($cap ? ", and no later than $cap" : '') . ".\n作業日の1週間後（完了写真の承認後）" . ($cap ? "（遅くとも{$cap}まで）" : '') . '。'],
         ['Payment method', '支払方法', pay_method($j) === 'cash' ? "Cash, handed to you with a payment statement.\n現金でお支払いし、支払通知書をお渡しします。" : "Bank transfer to the account in your portal.\nポータルに登録された口座へ銀行振込。"],
         ['Type of contract', '契約の種類', "Subcontract (業務委託), not employment. You choose which projects to take. You handle your own tax filing.\n業務委託契約であり、雇用契約ではありません。案件を受けるかどうかはご自身で決められます。税務申告はご自身で行ってください。"],
     ];
@@ -539,7 +543,7 @@ function j2_where_text(array $j, bool $full): string {
 
 function job_card(array $j, bool $full, bool $addr = true): string {
     [$ten, $tja] = travel_txt($j);
-    $pm = PAY_METHODS[pay_method($j)]; $pd = w2_cfg()['pay_days'];
+    $pm = PAY_METHODS[pay_method($j)];
     $area = $addr ? (j2_area($j) ?: 'Tokyo') : (j2_area($j) ?: 'Tokyo area');
     $r = m_facts([['&#128467;', 'When · 日時', e($j['day'] ? day_short($j['day']) : 'TBC') . ($j['time'] ? '<br><span style="font-size:13px;font-weight:600;color:#64748B">' . e($j['time']) . '</span>' : '')],
                   ['&#128205;', 'Area · エリア', e($area) . (trim($j['station'] ?? '') !== '' ? '<br><span style="font-size:13px;font-weight:600;color:#64748B">&#128649; ' . e(trim($j['station'])) . '</span>' : '')],
@@ -553,12 +557,12 @@ function job_card(array $j, bool $full, bool $addr = true): string {
         . m_list(array_map(fn($t) => [$t['en'], $t['ja']], $j['checklist']))
         . ($j['partner_note'] !== '' ? '<div style="margin-top:14px">' . m_note('<b>&#128172;&nbsp; Note from eStreet!</b><br>' . nl2br(e($j['partner_note']))) . '</div>' : ''));
     $r .= m_sec('&#128180;', 'Pay', '報酬', '<div style="' . m_t('font-size:34px;font-weight:800;letter-spacing:-1px;color:#0B1220;line-height:1') . '">' . yen($j['pay']) . '</div>'
-        . '<div style="' . m_t('font-size:13.5px;color:#64748B;margin-top:8px;line-height:1.55') . '">' . e($ten) . ' · ' . e($tja) . '<br>Paid by ' . e(strtolower($pm[0])) . ' ' . $pd . ' days after we approve your completion photos. · 完了写真の承認から' . $pd . '日後に' . e($pm[1]) . 'でお支払い。</div>');
+        . '<div style="' . m_t('font-size:13.5px;color:#64748B;margin-top:8px;line-height:1.55') . '">' . e($ten) . ' · ' . e($tja) . '<br>Paid by ' . e(strtolower($pm[0])) . ' one week after the job date, once we approve your completion photos. · 作業日の1週間後（完了写真の承認後）に' . e($pm[1]) . 'でお支払い。</div>');
     if ($full) $r .= m_sec('&#128248;', 'On the day', '当日の流れ', m_steps([
         ['Arrive and take a before photo of each item', '到着したら各項目の作業前の写真を撮影'],
         ['Do the work on the checklist', 'チェックリストの作業を行う'],
         ['Take an after photo of each item and press Finish', '各項目の作業後の写真を撮影し「完了報告」を押す'],
-        ['Get paid ' . $pd . ' days after we approve the photos', '写真の承認から' . $pd . '日後にお支払い'],
+        ['Get paid one week after the job, once the photos are approved', '作業日の1週間後（写真の承認後）にお支払い'],
     ]));
     return $r;
 }
