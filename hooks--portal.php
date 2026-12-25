@@ -445,7 +445,7 @@ if (!$em || !p2_get($em)) {
         $rl = w2_read('login_rate.json', []); $rl = array_filter($rl, fn($t) => $t > time() - 3600);
         if (count(array_filter($rl, fn($t, $k) => str_starts_with((string)$k, $try . '|'), ARRAY_FILTER_USE_BOTH)) < 5) {
             $rl[$try . '|' . microtime(true)] = time(); w2_write('login_rate.json', $rl);
-            if (p2_get($try)) p2_login_email($try, w2_cfg()['portal_url'] . '?k=' . p2_token_new('login', $try, 1800));
+            if ($key = p2_by_login($try)) p2_login_email($key, w2_cfg()['portal_url'] . '?k=' . p2_token_new('login', $key, 1800));
         }
         $sent = flash('If that email is registered, a sign-in link is on its way. Check your inbox.<br><span class="muted">登録済みのメールアドレスであれば、ログインリンクをお送りしました。</span>');
     }

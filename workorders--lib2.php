@@ -198,6 +198,15 @@ function p2_all(): array {
     return $o;
 }
 function p2_get(string $em): ?array { return p2_all()[strtolower($em)] ?? null; }
+/** A partner can have a real mailbox (login_email) while the record keeps its original key, so old jobs and payouts stay linked. */
+function p2_mail_alias(string $em): string { $p = p2_get($em); $a = strtolower(trim((string)($p['login_email'] ?? ''))); return $a !== '' ? $a : $em; }
+/** Which partner key does this typed sign-in email belong to? */
+function p2_by_login(string $try): ?string {
+    $try = strtolower(trim($try)); if ($try === '') return null;
+    if (p2_get($try)) return $try;
+    foreach (p2_all() as $k => $p) if (strtolower(trim((string)($p['login_email'] ?? ''))) === $try) return (string)$k;
+    return null;
+}
 function p2_name(string $em): string { return p2_get($em)['name'] ?? $em; }
 function p2_update(string $em, callable $fn): void {
     $em = strtolower($em);
@@ -324,6 +333,7 @@ function w2_thread_headers(string $thread): string {
     return "\r\nMessage-ID: <" . bin2hex(random_bytes(8)) . '.' . $thread . ">\r\nIn-Reply-To: <$thread>\r\nReferences: <$thread>";
 }
 function w2_mail(string $to, string $subject, string $html, string $text, array $photos = [], string $thread = '', string $fromName = 'eStreet! Work Orders'): bool {
+    if (function_exists('p2_mail_alias')) $to = p2_mail_alias($to);
     if (!empty(w2_cfg()['test_mode'])) {
         file_put_contents(w2_data('outbox/' . sprintf('%.6f', microtime(true)) . '-' . substr(md5($to . $subject), 0, 6) . '.html'),
             '<!-- To: ' . e($to) . ' | Subject: ' . e($subject) . ($thread !== '' ? ' | Thread: ' . e($thread) : '') . " -->\n" . $html);

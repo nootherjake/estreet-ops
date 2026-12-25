@@ -21,6 +21,7 @@ function pe_page(string $u, string $em): string {
         . '<div><div class="muted">Phone</div><input type="text" name="phone" value="' . $v('phone') . '"></div>'
         . '<div><div class="muted">Company or sole trader</div><select name="kind"><option value="corp"' . ($kind === 'corp' ? ' selected' : '') . '>Company · 法人</option><option value="sole"' . ($kind === 'sole' ? ' selected' : '') . '>Sole trader · 個人事業主</option></select></div>'
         . '<div><div class="muted">Invoice number (T + 13 digits)</div><input type="text" name="invoice_no" value="' . $v('invoice_no') . '" placeholder="T1234567890123"></div>'
+        . '<div><div class="muted">Sign-in and work-order email</div><input type="email" name="login_email" value="' . $v('login_email') . '" placeholder="name@example.com"></div>'
         . '<div><div class="muted">Nearest station · 最寄駅</div><input type="text" name="station" value="' . $v('station') . '"></div>'
         . '<div><div class="muted">Longest trip in minutes</div><input type="number" name="range_min" min="0" max="300" value="' . $v('range_min') . '"></div>'
         . '</div><div class="muted">Stations or areas they can reach on short notice</div><input type="text" name="rush" value="' . $v('rush') . '">'
@@ -51,7 +52,13 @@ function pe_admin_act(string $act): ?string {
         $inv = strtoupper(preg_replace('/\s+/', '', mb_convert_kana($s('invoice_no', 20), 'an')));
         if ($inv !== '' && !preg_match('/^T\d{13}$/', $inv)) return 'The invoice number should look like T1234567890123. Nothing saved.';
         $name = $s('name', 80); if ($name === '') return 'The name cannot be empty. Nothing saved.';
-        p2_update($em, function (&$x) use ($s, $inv, $name) {
+        $le = strtolower($s('login_email', 120));
+        if ($le !== '') {
+            if (!filter_var($le, FILTER_VALIDATE_EMAIL)) return 'That sign-in email does not look right. Nothing saved.';
+            $other = p2_by_login($le); if ($other !== null && $other !== $em) return 'That email already belongs to another partner. Nothing saved.';
+        }
+        p2_update($em, function (&$x) use ($s, $inv, $name, $le) {
+            if ($le !== '') $x['login_email'] = $le; else unset($x['login_email']);
             $x['name'] = $name; $x['company'] = $s('company'); $x['contact'] = $s('contact', 80); $x['phone'] = $s('phone', 40);
             $x['kind'] = ($_POST['kind'] ?? '') === 'sole' ? 'sole' : 'corp'; $x['invoice_no'] = $inv;
             $x['station'] = $s('station', 60); $x['range_min'] = max(0, min(300, (int)($_POST['range_min'] ?? 0))); $x['rush'] = $s('rush', 300);
