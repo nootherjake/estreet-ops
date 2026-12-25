@@ -427,6 +427,7 @@ $nav = '';
 $ADM_IN = true;
 $fl = $flash ? '<div class="flash">' . ui_i('checkc', 20) . '<div>' . e($flash) . '</div></div>' : '';
 
+if (isset($_GET['sheet']) && ($sj = j2_load((string)$_GET['sheet']))) { echo project_sheet_page($sj); exit; }
 /* ---------- one job ---------- */
 if (isset($_GET['job']) && ($j = j2_load((string)$_GET['job']))) {
     $code = $j['code']; $img = fn($f) => $u . '&job=' . rawurlencode($code) . '&img=' . rawurlencode($f);
@@ -436,7 +437,7 @@ if (isset($_GET['job']) && ($j = j2_load((string)$_GET['job']))) {
     $tm = $j['travel']['mode'] ?? 'none';
     $lines = implode("\n", array_map(fn($t) => $t['en'] . ($t['ja'] !== '' ? ' / ' . $t['ja'] : ''), $j['checklist']));
     $locked = in_array($j['status'], ['submitted', 'approved', 'paid'], true);
-    $warn = '';
+    $warn = '<div style="margin:0 0 12px"><a class="b w" href="' . e($u . '&sheet=' . rawurlencode($code)) . '" target="_blank">Project sheet: print or save as PDF · 案件書</a></div>';
     if (in_array('weekday', $j['flags'], true)) $warn .= '<div class="warn">The weekday on the invoice does not match the date. Check the day.</div>';
     if (in_array('address', $j['flags'], true) || $j['where'] === '') $warn .= '<div class="warn">Full address missing. Add it before sending.</div>';
     foreach ($j['flags'] as $fl2) if (str_starts_with($fl2, 'place:')) $warn .= '<div class="warn">The invoice text gives the place as “' . e(substr($fl2, 6)) . '”. The address below is from the customer’s Stripe record. Check they match.</div>';

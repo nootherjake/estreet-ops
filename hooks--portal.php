@@ -147,6 +147,7 @@ if (isset($_GET['j'], $_GET['e'], $_GET['t'])) {
         img_send(j2_dir($code) . '/' . $f);
     }
 
+    if (isset($_GET['sheet'])) { if (!$mine || $j['status'] === 'open') { http_response_code(404); shell2('<div class="card p">Not found.</div>'); } echo project_sheet_page($j); exit; }
     $msg = '';
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && same_origin()) {
         $act = (string)($_POST['act'] ?? '');
@@ -294,6 +295,7 @@ if (isset($_GET['j'], $_GET['e'], $_GET['t'])) {
             . '<div class="muted" style="margin-top:10px;display:flex;gap:8px">' . ui_i('shield', 16) . '<span>The full address, room number and entry details appear here when you accept. · 住所・部屋番号・入館方法は、受けた後に表示されます。</span></div>'
             . ($mp ? '<a class="b w" style="margin-top:12px" href="' . e($mp) . '">' . ui_i('train', 18) . 'Station on the map · 駅を地図で見る</a>' : '');
     }
+    if ($mine) $wb .= '<a class="b w noprint" style="margin-top:10px" href="' . e($base . '&sheet=1') . '" target="_blank">' . ui_i('file', 18) . 'Project sheet: print or save as PDF · 案件書（印刷・PDF）</a>';
     $out .= ui_card('pin', 'Where', '場所', $wb, 'c-blue');
     $dr = j2_detail_rows($j);
     if ($dr) $out .= ui_card('list', 'About the project', '案件の詳細', terms_html($dr));

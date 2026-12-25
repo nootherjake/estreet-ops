@@ -438,7 +438,7 @@ function j2_maps(array $j, bool $full): string {
 }
 /** Standing checklist for a property: plain text kept in /workorders (edit in File Manager). A job's own 'checklist' field wins. */
 function j2_property_checklist(array $j): string {
-    if (trim((string)($j['checklist'] ?? '')) !== '') return trim((string)$j['checklist']);
+    if (is_string($j['checklist'] ?? null) && trim($j['checklist']) !== '') return trim($j['checklist']);
     $hay = strtolower(($j['property'] ?? '') . ' ' . ($j['where'] ?? '') . ' ' . ($j['room'] ?? ''));
     $map = ['raifuku' => 'checklist-raifuku-fuchu.txt', '来福' => 'checklist-raifuku-fuchu.txt', 'raffine' => 'checklist-raifuku-fuchu.txt'];
     foreach ($map as $k => $f) {
@@ -600,3 +600,37 @@ if (is_file(__DIR__ . '/adj2.php')) require_once __DIR__ . '/adj2.php';
 if (is_file(__DIR__ . '/av2.php')) require_once __DIR__ . '/av2.php';
 if (is_file(__DIR__ . '/rc2.php')) require_once __DIR__ . '/rc2.php';
 if (is_file(__DIR__ . '/pe2.php')) require_once __DIR__ . '/pe2.php';
+
+/* ---------- printable project sheet (案件書): full address, for the booked partner and for admins ---------- */
+function project_sheet_page(array $j): string {
+    $addr = nl2br(e(j2_full_addr($j) ?: '—'));
+    $st = j2_station($j); $cn = j2_cust_name($j, true); $mp = j2_maps($j, true);
+    $rows = [];
+    $rows[] = ['Date', '日付', ($j['day'] ? day_en($j['day']) . ' / ' . day_ja($j['day']) : 'To be confirmed / 調整中') . ($j['time'] ? "\nStart 開始 " . $j['time'] : '')];
+    $rows[] = ['Work', '業務内容', type_name($j)];
+    if ($cn !== '') $rows[] = ['Customer', 'お客様', $cn];
+    $rows[] = ['Address', '住所', trim(j2_full_addr($j)) ?: '—'];
+    if ($st !== '') $rows[] = ['Nearest station', '最寄駅', $st];
+    if (trim($j['access'] ?? '') !== '') $rows[] = ['Getting in', '入館方法', trim($j['access'])];
+    foreach (j2_detail_rows($j) as $r) $rows[] = $r;
+    if (j2_headcount($j) > 1) { [$te, $tj] = j2_team_txt($j); $names = implode(', ', array_map(fn($c) => $c['name'], j2_crew($j))); $rows[] = ['Team', 'チーム', $te . ' / ' . $tj . ($names !== '' ? "\n" . $names : '')]; }
+    if (trim($j['partner_note'] ?? '') !== '') $rows[] = ['Note from eStreet!', '当社より', trim($j['partner_note'])];
+    $tasks = '';
+    foreach ($j['checklist'] ?? [] as $t) $tasks .= '<li>' . e($t['en']) . ($t['ja'] !== '' ? ' <span class="muted">· ' . e($t['ja']) . '</span>' : '') . '</li>';
+    $pc = j2_property_checklist($j);
+    $h = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>案件書 ' . e($j['code']) . '</title><style>' . ui_css() . '
+.sheet{max-width:820px;margin:0 auto;padding:20px}.sheet h1{margin:0 0 4px}.addr{font-size:22px;font-weight:700;line-height:1.5;padding:16px 18px;border:2px solid #0F172A;border-radius:12px;margin:14px 0}
+.sheet table{width:100%;border-collapse:collapse}.sheet td{padding:10px 12px 10px 0;vertical-align:top;border-top:1px solid #E2E8F0;font-size:14px;line-height:1.55}.sheet td:first-child{width:30%;font-size:12px;font-weight:650;color:#64748B}
+.sheet ul{margin:8px 0 0;padding-left:20px;line-height:1.8}@media print{body{background:#fff}.sheet{padding:0}}</style></head><body><div class="sheet">'
+        . '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><h1>案件書 · Project sheet</h1><div class="muted">' . e($j['code']) . ' · ' . e(biz($j)) . ' · Printed ' . e(w2_now()->format('Y-m-d H:i')) . '</div></div>'
+        . '<button class="sm w noprint" onclick="print()">Print / PDF</button></div>'
+        . '<div class="addr">&#128205; ' . $addr . '</div>'
+        . ($mp ? '<div class="muted" style="font-size:12px;word-break:break-all">Map · 地図: ' . e($mp) . '</div>' : '')
+        . '<table style="margin-top:14px">';
+    foreach ($rows as [$en, $ja, $v]) $h .= '<tr><td>' . e($en) . '<br><span style="font-weight:400">' . e($ja) . '</span></td><td>' . nl2br(e($v)) . '</td></tr>';
+    $h .= '</table>';
+    if ($tasks !== '') $h .= '<h3 style="margin:22px 0 0">Tasks · 作業内容</h3><ul>' . $tasks . '</ul>';
+    if ($pc !== '') $h .= '<h3 style="margin:22px 0 0">Property checklist · 物件チェックリスト</h3><div style="margin-top:8px;line-height:1.7">' . nl2br(e($pc)) . '</div>';
+    $h .= '<p class="muted" style="margin-top:26px;font-size:12px">Confidential. The address and entry details are for the person doing this project only. Please do not share this sheet or leave it at the property. · 機密：住所・入館情報は担当者のみが使用し、第三者への共有や現場への放置はしないでください。</p></div></body></html>';
+    return $h;
+}
