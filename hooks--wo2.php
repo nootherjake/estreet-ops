@@ -631,7 +631,7 @@ if ($tab === 'partners') {
             . '</td><td>' . yen($paidTotal) . ' paid</td><td><a class="b k sm" href="' . e($u . '&tab=pedit&p=' . rawurlencode($em)) . '">' . ui_i('file', 15) . 'Edit profile</a> <a class="b w sm" target="_blank" href="' . e(viewas_link($em)) . '">' . ui_i('eye', 15) . 'See what they see</a> <form method="post" style="display:inline">' . hid(['act' => 'partner_active', 'email' => $em, 'on' => empty($p['active']) ? '1' : '0']) . '<button class="w">' . (empty($p['active']) ? 'Turn on' : 'Pause new projects') . '</button></form></td></tr>';
     }
     shell3($fl . ph3('Team', 'Partners', 'Partners sign in at <a href="' . e($C['portal_url']) . '" target="_blank">' . e($C['portal_url']) . '</a> with their email. Bank changes are only used after you approve them here.')
-        . pf_apps_card() . ui_card('users', 'Your partners', count(p2_all()) . ' in total · ' . count(p2_active()) . ' active', '<table class="l">' . $rows . '</table>', 'c-blue')
+        . pf_apps_card() . ui_card('users', 'Your partners', count(p2_all()) . ' in total · ' . count(p2_active()) . ' active', '<table class="l stack">' . $rows . '</table>', 'c-blue')
         . ui_card('plus', 'Add a partner', '', '<form method="post">' . hid(['act' => 'partner_add']) . '<div class="grid"><input type="text" name="name" placeholder="Name" required><input type="email" name="email" placeholder="Email" required></div><button class="k">Add partner</button></form>'), 'Partners · eStreet! Ops');
 }
 if ($tab === 'add') {
