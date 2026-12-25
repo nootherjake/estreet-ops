@@ -88,7 +88,11 @@ function ui_dt(string $day, string $cls = ''): string {
 }
 
 /** Soft status chip. $tone: blue, green, amber, red, grey, violet. */
-function ui_chip(string $text, string $tone = 'grey'): string { return '<span class="chip t-' . $tone . '">' . e($text) . '</span>'; }
+function ui_chip(string $text, string $tone = 'grey'): string {
+    $p = explode(' · ', $text, 2);
+    $in = count($p) === 2 ? e($p[0]) . '<span class="cs"> · </span><span class="cj">' . e($p[1]) . '</span>' : e($text);
+    return '<span class="chip t-' . $tone . '"><span class="ct">' . $in . '</span></span>';
+}
 function ui_tone(string $color): string {
     return [C_BLUE => 'blue', C_GREEN => 'green', C_AMBER => 'amber', C_RED => 'red', C_GREY => 'grey'][$color] ?? 'grey';
 }
@@ -211,7 +215,7 @@ table.l th{font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;color:
 .flash{display:flex;gap:10px;align-items:flex-start;padding:14px 16px;border-radius:16px;margin-bottom:16px;background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46;font-weight:500}.flash.err{background:#FEF2F2;border-color:#FECACA;color:#991B1B}
 .sticky-cta{position:sticky;bottom:calc(86px + var(--sab));z-index:20;margin:0 -4px 16px;padding:12px;border-radius:22px;background:rgba(255,255,255,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);box-shadow:var(--sh2)}
 .fade-in{animation:fi .35s ease both}@keyframes fi{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@media (max-width:560px){.hero .kp{padding:10px}.hero .kp b{font-size:18px}.jrow{gap:12px;padding:12px}.jrow .jp{font-size:15px}h1{font-size:24px}.hero .big{font-size:34px}.kpis{grid-template-columns:1fr 1fr}.tabbar a{min-width:72px}.side{grid-template-columns:1fr}}
+@media (max-width:560px){.jrow{align-items:flex-start}.jrow .jt{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}.jrow .go{display:none}.jrow .chip{white-space:normal;align-items:flex-start;max-width:100%}.jrow .chip:before{margin-top:6px;flex:none}.jrow .chip .cs{display:none}.jrow .chip .cj{display:block;font-weight:600;font-size:11.5px;opacity:.9}.jrow .chip{border-radius:14px;padding:5px 12px 5px 9px}.jrow .jm .js{margin-top:4px}.hero .kp{padding:10px}.hero .kp b{font-size:18px}.jrow{gap:12px;padding:12px}.jrow .jp{font-size:15px}h1{font-size:24px}.hero .big{font-size:34px}.kpis{grid-template-columns:1fr 1fr}.tabbar a{min-width:72px}.side{grid-template-columns:1fr}}
 @media print{.appbar,.tabbar,.noprint,.sticky-cta{display:none!important}body{background:#fff}.card{box-shadow:none;border:0}.hero{background:#fff;color:#000;box-shadow:none;border-bottom:2px solid #000;border-radius:0}.hero h1,.hero .sub,.hero .eyebrow{color:#000}}
 CSS;
 }

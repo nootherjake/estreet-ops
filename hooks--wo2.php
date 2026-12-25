@@ -212,6 +212,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $r = j2_locked($code, function (&$j) use ($d) { if ($j['status'] !== 'approved') return 'skip'; $j['pay_due'] = $d; j2_note($j, 'Pay date set to ' . $d . ' by admin'); return 'ok'; });
         go($back, $r === 'ok' ? 'Pay date is now ' . $d . '. No emails were sent.' : 'Only approved projects waiting for payment can change pay date.');
     }
+    // Admin says this project counts as approved even though it has no photos (so partners see "Approved", not "Recorded as done").
+    if ($act === 'approve_override') {
+        $r = j2_locked($code, function (&$j) { if ($j['status'] !== 'approved' && $j['status'] !== 'paid') return 'skip'; $j['approved_override'] = true; j2_note($j, 'Marked as approved by admin (no photos needed)'); return 'ok'; });
+        go($back, $r === 'ok' ? 'Shown to the partner as approved. No emails were sent.' : 'Only approved projects can be overridden.');
+    }
     if ($act === 'record_done') {
         $who = strtolower((string)($_POST['partner'] ?? ''));
         if (!p2_get($who)) go($back, 'Choose who did the project.');
@@ -490,7 +495,7 @@ if (isset($_GET['job']) && ($j = j2_load((string)$_GET['job']))) {
         . ($j['fare'] !== null ? '<br>Fare entered: ' . yen((int)$j['fare']) : '') . '<div style="margin-top:8px">' . $f('approve', 'Approve: pay ' . yen(j2_total($j)), 'g') . ' ' . $f('changes', 'Ask for more photos', 'a', '<input type="text" name="note" placeholder="What is missing?" required>') . '</div></div>';
     if ($j['status'] === 'approved') {
         $b = bank_open(p2_get((string)$j['assigned'])['bank'] ?? null);
-        $review = '<div class="warn"><b>Pay ' . yen(j2_total($j)) . ' to ' . e(p2_name($j['assigned'])) . ' by ' . e($j['pay_due']) . '.</b> <span class="muted">(' . e(date('D', strtotime($j['pay_due']))) . ')</span><div style="margin:6px 0">' . $f('set_due', 'Change pay date', 'w', '<input type="date" name="due" value="' . e($j['pay_due']) . '" required>') . '</div>' . ($b ? 'Bank: ' . e("{$b['bank']} {$b['branch']} {$b['type']} {$b['number']} {$b['holder']}") : '<span style="color:' . C_RED . '">No approved bank details yet.</span>')
+        $review = '<div class="warn"><b>Pay ' . yen(j2_total($j)) . ' to ' . e(p2_name($j['assigned'])) . ' by ' . e($j['pay_due']) . '.</b> <span class="muted">(' . e(date('D', strtotime($j['pay_due']))) . ')</span><div style="margin:6px 0">' . $f('set_due', 'Change pay date', 'w', '<input type="date" name="due" value="' . e($j['pay_due']) . '" required>') . (empty($j['approved_override']) ? ' ' . $f('approve_override', 'Show as approved (no photos needed)', 'w', '', 'Show this project to the partner as approved, without photos?') : ' <span class="muted">Shown as approved.</span>') . '</div>' . ($b ? 'Bank: ' . e("{$b['bank']} {$b['branch']} {$b['type']} {$b['number']} {$b['holder']}") : '<span style="color:' . C_RED . '">No approved bank details yet.</span>')
             . '<form method="post" style="margin-top:8px">' . hid(['act' => 'paid', 'code' => $code]) . '<div class="grid"><input type="date" name="paid_on" value="' . e(w2_now()->format('Y-m-d')) . '" required>' . pm_select('method', pay_method($j)) . '<input type="text" name="ref" placeholder="Transfer reference or note (optional)"></div><button class="g">I paid: mark paid</button></form></div>';
     }
     $ex = '';

@@ -51,7 +51,13 @@ function shell2(string $inner, string $title = 'eStreet! partner portal', ?strin
     echo ui_head($title) . '<body>' . $bar . '<main class="wrap fade-in">' . $inner . '</main>' . $tabs . upload_js() . '</body></html>';
     exit;
 }
-function pill2(string $s): string { [$en, $ja, $c] = STATUS2[$s] ?? [$s, '', C_GREY]; return ui_chip($en . ' · ' . $ja, ui_tone($c)); }
+function j2_photo_count(array $j): int { return array_sum(array_map(fn($t) => count($t['before'] ?? []) + count($t['after'] ?? []), $j['checklist'] ?? [])); }
+/** Status chip. A project recorded as done with no photos is not "approved": nobody checked any photos. */
+function pill2(string $s, ?array $j = null): string {
+    [$en, $ja, $c] = STATUS2[$s] ?? [$s, '', C_GREY];
+    if ($s === 'approved' && $j !== null && j2_photo_count($j) === 0 && empty($j['approved_override'])) [$en, $ja, $c] = ['Recorded as done, payment due', '完了として記録・支払待ち', C_BLUE];
+    return ui_chip($en . ' · ' . $ja, ui_tone($c));
+}
 function flash(string $m, bool $err = false): string { return $m === '' ? '' : '<div class="flash' . ($err ? ' err' : '') . '">' . ui_i($err ? 'alert' : 'checkc', 20) . '<div>' . $m . '</div></div>'; }
 /** Phones send big photos; shrink them in the browser before upload so they fit the server limit. */
 function upload_js(): string {
@@ -280,7 +286,7 @@ if (isset($_GET['j'], $_GET['e'], $_GET['t'])) {
         . (($hn = j2_cust_name($j, $mine)) !== ''
             ? '<h1 style="margin-top:8px">' . e($hn) . '</h1><div class="sub">' . e($j['day'] ? day_en($j['day']) . ' · ' . day_ja($j['day']) : 'Date to be confirmed · 日程調整中') . ($j['time'] ? ' · Start 開始 ' . e($j['time']) : '') . '</div></div></div>'
             : '<h1 style="margin-top:8px">' . e($j['day'] ? day_en($j['day']) : 'Date to be confirmed') . '</h1><div class="sub">' . e($j['day'] ? day_ja($j['day']) : '') . ($j['time'] ? ' · Start 開始 ' . e($j['time']) : '') . '</div></div></div>')
-        . '<div class="meta">' . pill2($j['status']) . '<span class="mt">' . ui_i('briefcase', 15) . e(type_name($j)) . '</span><span class="mt">' . ui_i('yen', 15) . e(yen($j['pay'])) . '</span></div></section>';
+        . '<div class="meta">' . pill2($j['status'], $j) . '<span class="mt">' . ui_i('briefcase', 15) . e(type_name($j)) . '</span><span class="mt">' . ui_i('yen', 15) . e(yen($j['pay'])) . '</span></div></section>';
     $showAddr = $mine;
     $st = j2_station($j); $mp = j2_maps($j, $showAddr);
     $stl = $st !== '' ? '<div class="note" style="margin-top:12px;display:flex;gap:10px;align-items:center">' . ui_i('train', 18) . '<div><span class="muted">Nearest station · 最寄駅</span><br><b>' . e($st) . '</b></div></div>' : '';
@@ -360,7 +366,7 @@ if (isset($_GET['j'], $_GET['e'], $_GET['t'])) {
             '<div class="prog"><i style="width:' . $pct . '%"></i></div>'
             . ($j['status'] === 'assigned' ? '<div class="callout t-blue" style="margin:14px 0 0"><span class="ib">' . ui_i('camera', 16) . '</span><div>Add a <b>before</b> photo of each item when you arrive, from your camera or photo library. That starts the project.<div class="muted">到着したら各項目の作業前の写真を追加してください（撮影または写真ライブラリから）。これで作業開始となります。</div></div></div>' : '')
             . $tasks . $submit, 'c-blue', '<b style="font-size:20px;letter-spacing:-.02em">' . $pct . '%</b>');
-        if (in_array($j['status'], ['submitted', 'approved', 'paid'], true)) $out .= '<div class="callout t-green"><span class="ib">' . ui_i('wallet', 18) . '</span><div>' . pill2($j['status']) . ($j['pay_due'] ? '<div style="margin-top:6px">Payment due by <b>' . e($j['pay_due']) . '</b> · 支払期日 ' . e($j['pay_due']) . '</div>' : '') . ($j['paid_on'] ? '<div>Paid on ' . e($j['paid_on']) . ' (' . e(pay_method_txt($j, true)) . ') · ' . e($j['paid_on']) . '支払済み</div>' : '') . '</div></div>';
+        if (in_array($j['status'], ['submitted', 'approved', 'paid'], true)) $out .= '<div class="callout t-green"><span class="ib">' . ui_i('wallet', 18) . '</span><div>' . pill2($j['status'], $j) . ($j['pay_due'] ? '<div style="margin-top:6px">Payment due by <b>' . e($j['pay_due']) . '</b> · 支払期日 ' . e($j['pay_due']) . '</div>' : '') . ($j['paid_on'] ? '<div>Paid on ' . e($j['paid_on']) . ' (' . e(pay_method_txt($j, true)) . ') · ' . e($j['paid_on']) . '支払済み</div>' : '') . '</div></div>';
 
         if (function_exists('adj_partner_card')) $out .= adj_partner_card($j, $base);
         // expenses
@@ -527,7 +533,7 @@ function jrow2(array $j, string $em, string $href = ''): string {
     $who = j2_cust_name($j, $mine);
     $title = ($who !== '' ? $who . ' · ' : '') . (w2_cfg()['types'][$j['type']]['en'] ?? $j['type']);
     return '<a class="jrow" href="' . e($href ?: j2_link($j['code'], $em)) . '">' . ui_dt((string)$j['day']) . '<div class="jm"><div class="jt">' . e($title) . '</div><div class="js">'
-        . ($place !== '' ? '<span>' . ui_i('pin', 13) . e($place) . '</span>' : '') . ($j['time'] ? '<span>' . ui_i('clock', 13) . e($j['time']) . '</span>' : '') . (trim($j['station'] ?? '') !== '' ? '<span>' . ui_i('train', 13) . e(trim($j['station'])) . '</span>' : '') . '</div><div style="margin-top:6px">' . pill2($j['status']) . '</div></div>'
+        . ($place !== '' ? '<span>' . ui_i('pin', 13) . e($place) . '</span>' : '') . ($j['time'] ? '<span>' . ui_i('clock', 13) . e($j['time']) . '</span>' : '') . (trim($j['station'] ?? '') !== '' ? '<span>' . ui_i('train', 13) . e(trim($j['station'])) . '</span>' : '') . '</div><div style="margin-top:6px">' . pill2($j['status'], $j) . '</div></div>'
         . '<div class="jr"><div class="jp">' . yen($j['pay']) . '</div><span class="go">' . ui_i('chev', 18) . '</span></div></a>';
 }
 $all = j2_list();
