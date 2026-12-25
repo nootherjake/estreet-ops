@@ -88,6 +88,7 @@ function pf_parse(array $in, bool $full): array {
         if ($p['contact'] === '') $err[] = 'Contact person · ご担当者名';
         if (!filter_var($p['email'], FILTER_VALIDATE_EMAIL)) $err[] = 'Email · メールアドレス';
         if (strlen(preg_replace('/\D/', '', $p['phone'])) < 8) $err[] = 'Phone · 電話番号';
+        if (empty($in['agree_japan'])) $err[] = 'We can only take partners who live in Japan or whose business is based in Japan · 日本国内に在住または事業所がある方のみ応募できます';
         if (empty($in['agree'])) $err[] = 'Please confirm the details are correct · 内容の確認';
         if (empty($in['agree_terms'])) $err[] = 'Please accept the partner agreement · 協力会社規約への同意';
     }
@@ -205,7 +206,8 @@ function pf_form(array $p, bool $full): string {
     if ($full) $h .= '<div class="muted">Photos of your work (up to 6) · 作業写真（6枚まで）</div><input type="file" name="photos[]" accept="image/*" multiple>';
     $h .= '<div class="muted">Anything else · その他</div><textarea name="notes" rows="3">' . $v('notes') . '</textarea>';
     if ($full) $h .= '<input type="text" name="website2" value="" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">'
-        . '<label class="pfc" style="margin:14px 0 4px"><input type="checkbox" name="agree" value="1" required> The details are correct, and eStreet may contact me about projects. · 内容に相違なく、eStreetからの連絡に同意します。</label>'
+        . '<label class="pfc" style="margin:14px 0 4px"><input type="checkbox" name="agree_japan" value="1" required> I live in Japan now, or my business is based in Japan. Only people and companies in Japan can apply. · 現在日本国内に居住している、または事業所が日本国内にあります（日本国内の方・会社のみ応募できます）。</label>'
+        . '<label class="pfc" style="margin:4px 0 4px"><input type="checkbox" name="agree" value="1" required> The details are correct, and eStreet may contact me about projects. · 内容に相違なく、eStreetからの連絡に同意します。</label>'
         . pf_terms_pick() . '<label class="pfc" style="margin:4px 0 14px"><input type="checkbox" name="agree_terms" value="1" required> I accept the partner agreement above for the service I chose. · 上記の協力会社規約（選択した業務に適用される内容）に同意します。</label>';
     $h .= '<!--pf-submit--></div>';
     $h .= '<script>(function(){var f=document.currentScript.closest("form");if(!f)return;function u(){var on={},any=false;f.querySelectorAll("input[name=\'trades[]\']").forEach(function(c){on[c.value]=c.checked;if(c.checked)any=true});'
@@ -436,7 +438,7 @@ function pf_cert_from_request(string $em, array &$prof, array &$errs, string $ol
 }
 
 /* ---------- partner agreement (業務委託) ---------- */
-const PF_TERMS_V = '2026-12-25.1';
+const PF_TERMS_V = '2026-12-25.2';
 /**
  * Agreement sections. 'for' says who a section applies to: all partners, on-site work (cleaning, supply chain, IT and engineering), or cleaning only.
  * Partners see only the sections for the services they provide; the public page shows all of them, grouped.
@@ -444,12 +446,13 @@ const PF_TERMS_V = '2026-12-25.1';
 function pf_terms_secs(): array {
     return [
         ['all', 'Projects and pay', '業務と報酬', 'eStreet offers you projects through the partner app. You are free to accept or decline each one, and you work as an independent business, not an employee. Each work order shows the project, the pay and the payment date, and you get a payment statement for every project.', '当社はパートナーアプリで業務をご案内します。各業務の受託は任意で、貴殿は雇用関係ではなく独立した事業者として業務を行います。業務内容・報酬額・支払期日は各発注書に記載し、業務ごとに支払通知書を発行します。'],
-        ['all', 'When you are paid', '報酬の支払期日', 'Each work order shows the payment date. Usually it is within 60 days of the day we accept your work. When a project is work a client has given eStreet, the work order says so, names the date the client pays eStreet, and we pay you within 30 days of that date.', '支払期日は各発注書に記載します。通常は、成果物を受領した日から60日以内です。当社がお客様から受託した業務の再委託である場合は、その旨と元委託支払期日を発注書に記載し、その日から30日以内にお支払いします。'],
+        ['all', 'When you are paid', '報酬の支払期日', 'Each work order shows the payment date. We usually pay one week after the project date, once your completion photos are approved, and never later than 60 days after we accept your work. When a project is work a client has given eStreet, the work order says so, names the date the client pays eStreet, and we pay you within 30 days of that date.', '支払期日は各発注書に記載します。通常は、作業日の1週間後（完了写真の承認後）にお支払いし、遅くとも成果物を受領した日から60日以内です。当社がお客様から受託した業務の再委託である場合は、その旨と元委託支払期日を発注書に記載し、その日から30日以内にお支払いします。'],
         ['all', 'Customers and confidentiality', '顧客情報と守秘', 'Keep everything you learn about customers private, and use it only for the project. That includes their addresses, keys and access codes, and their systems, data, accounts and documents.', 'お客様について知り得た情報は秘密として扱い、当該業務にのみ使用してください。住所・鍵・暗証番号のほか、システム・データ・アカウント・書類も含みます。'],
         ['all', 'Customers you meet through eStreet', 'eStreetを通じて知り合ったお客様', 'While you are a partner and for 12 months after, do not offer or provide services, directly or through anyone else, to a customer you met through an eStreet project, unless eStreet agrees in writing. If you do, you pay eStreet 30% of everything that customer pays you or your business in the 12 months after the first such work. This is a fair estimate of eStreet\'s loss, not a penalty.', 'パートナーである期間およびその終了後12か月間は、当社の書面による同意なく、当社の案件を通じて知り合ったお客様に対し、直接または第三者を通じて業務を提供・営業しないでください。これに反した場合、最初の取引から12か月間に当該お客様が貴殿（貴社）に支払った金額の30%を当社にお支払いいただきます。これは当社の損害の合理的な見積もりです。'],
         ['all', 'Photos and work samples', '写真・実績資料', 'eStreet may use the photos and videos you take on eStreet projects, and the work samples you send us, to check quality and in eStreet\'s marketing. We never show people, names, addresses or anything that identifies a customer. Tell us if a photo or sample must not be used.', '当社は、当社業務で貴殿が撮影した写真・動画および貴殿が提出した実績資料を、品質確認および当社の広告・宣伝に使用できるものとします。人物・氏名・住所などお客様を特定できるものは掲載しません。使用を控えるべき写真・資料がある場合はお知らせください。'],
         ['all', 'Your own business', '独立した事業者として', 'You run your own business and decide how and when to do each project you accept. You use your own tools and methods, and you may work for others (the "Customers you meet" section still applies). You are responsible for your own taxes, invoicing, registrations and insurance. eStreet does not provide social insurance, paid leave or other employee benefits.', '貴殿は独立した事業者として、受託した業務の進め方・時間を自ら決定します。道具・方法は貴殿が用意し、他社の業務も行えます（ただし「eStreetを通じて知り合ったお客様」の条項は適用されます）。税金・請求・登録・保険は貴殿の責任で行ってください。当社は社会保険・有給休暇その他の従業員向けの福利厚生を提供しません。'],
         ['all', 'Right to work', '就労資格', 'You confirm that you are legally allowed to do the work you accept, and so is anyone you send. Tell us promptly if that changes. We may pause offers until it is sorted out.', '貴殿および貴殿が派遣する者が、引き受ける業務を行う法的な資格を有していることを確認してください。変更があった場合は速やかにお知らせください。解決するまで、案件のご案内を停止することがあります。'],
+        ['all', 'Based in Japan', '日本国内在住・所在', 'We only take partners who live in Japan, or whose business is based in Japan, at the time they apply and for as long as they are a partner. Tell us if you move away.', '応募時およびパートナーである期間中、日本国内に居住している方、または事業所が日本国内にある方のみをパートナーとして受け入れます。日本を離れる場合はお知らせください。'],
         ['all', 'Payment details', 'お支払い', 'We pay by bank transfer to the account you gave us in the partner app, in your name or your business\'s name. We do not pay a stand-in. Keep your bank, invoice-registration and contact details up to date, and tell us of any change in the same month.', '報酬は、パートナーアプリでご登録いただいた貴殿（または貴社）名義の口座への銀行振込でお支払いします。第三者（代理人）への支払いはしません。口座・インボイス登録・連絡先に変更があった場合は、同じ月内にお知らせください。'],
         ['all', 'People you send', '再委託・従業者', 'You are responsible for anyone you send to a project: their work, conduct, right to work, and keeping customer information private. You may not hand a project to someone else or transfer this agreement without our written OK.', '貴殿が業務に派遣する者の業務・行動・就労資格・お客様情報の守秘について、貴殿が責任を負います。当社の書面による同意なく、業務を第三者に委託したり、本規約上の地位を譲渡したりすることはできません。'],
         ['all', 'Customer information in more detail', 'お客様情報の取扱い', 'Use customer information only for the project. Do not copy it, keep it after the project, or post photos, videos or details of a customer\'s home, premises or systems anywhere public. If information is lost or seen by the wrong person, tell us the same day. This continues after this agreement ends.', 'お客様の情報は当該業務のためにのみ使用してください。複製、業務終了後の保管、お客様の住居・施設・システムに関する写真・動画・情報の公開はしないでください。情報の紛失や第三者への漏えいがあった場合は、当日中にお知らせください。本条は本規約の終了後も有効です。'],
