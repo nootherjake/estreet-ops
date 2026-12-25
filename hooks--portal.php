@@ -51,11 +51,11 @@ function shell2(string $inner, string $title = 'eStreet! partner portal', ?strin
     echo ui_head($title) . '<body>' . $bar . '<main class="wrap fade-in">' . $inner . '</main>' . $tabs . upload_js() . '</body></html>';
     exit;
 }
-function j2_photo_count(array $j): int { return array_sum(array_map(fn($t) => count($t['before'] ?? []) + count($t['after'] ?? []), $j['checklist'] ?? [])); }
+function j2_any_photos(array $j): int { return array_sum(array_map(fn($t) => count($t['before'] ?? []) + count($t['after'] ?? []), $j['checklist'] ?? [])); }
 /** Status chip. A project recorded as done with no photos is not "approved": nobody checked any photos. */
 function pill2(string $s, ?array $j = null): string {
     [$en, $ja, $c] = STATUS2[$s] ?? [$s, '', C_GREY];
-    if ($s === 'approved' && $j !== null && j2_photo_count($j) === 0 && empty($j['approved_override'])) [$en, $ja, $c] = ['Recorded as done, payment due', '完了として記録・支払待ち', C_BLUE];
+    if ($s === 'approved' && $j !== null && j2_any_photos($j) === 0 && empty($j['approved_override'])) [$en, $ja, $c] = ['Recorded as done, payment due', '完了として記録・支払待ち', C_BLUE];
     return ui_chip($en . ' · ' . $ja, ui_tone($c));
 }
 function flash(string $m, bool $err = false): string { return $m === '' ? '' : '<div class="flash' . ($err ? ' err' : '') . '">' . ui_i($err ? 'alert' : 'checkc', 20) . '<div>' . $m . '</div></div>'; }
