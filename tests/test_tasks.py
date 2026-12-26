@@ -32,7 +32,7 @@ class Tasks(unittest.TestCase):
         web = root / "public_html" / "hooks"
         data = root / "private-data"
         work.mkdir(); web.mkdir(parents=True); data.mkdir()
-        self.data = data
+        self.data = data; self.work = work
         for f in ROOT.glob("workorders--*.php"):
             shutil.copy(f, work / f.name.removeprefix("workorders--"))
         for f in ROOT.glob("hooks--*.php"):
@@ -45,9 +45,10 @@ function wo_data(string $path=''): string {return __DIR__.'/../private-data'.($p
 function wo_cfg(): array {return ['partners'=>['delivery@example.invalid'=>'Delivery Fixture']];}
 function wo_key(): string {return 'local-test-only-non-secret';}
 function wo_sig(string $x,string $e): string {return hash_hmac('sha256',$x.'|'.$e,wo_key());}
+function day_en($d): string {return $d;} function day_short($d): string {return $d;} function day_ja($d): string {return $d;}
 function e($s): string {return htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 """)
-        (work / "config2.php").write_text("""<?php return ['portal_url'=>'/hooks/portal.php','admin_url'=>'/hooks/wo2.php','test_mode'=>true,'types'=>[],'businesses'=>[]];""")
+        (work / "config2.php").write_text("""<?php return ['portal_url'=>'/hooks/portal.php','admin_url'=>'/hooks/wo2.php','test_mode'=>true,'types'=>[],'businesses'=>[],'default_business'=>'estreet'];""")
         phash = subprocess.check_output([PHP, "-r", "echo password_hash('local-only-test',PASSWORD_DEFAULT);"], text=True)
         (data / "admin.json").write_text(json.dumps({"hash": phash}))
         with socket.socket() as s:
@@ -159,6 +160,69 @@ function e($s): string {return htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTI
         count=len(self.db()["tasks"])
         self.request(ap,{"act":"task_admin_save","csrf":"wrong","title":"Unauthorized","due":"2027-01-05","priority":"normal","assignee":A},admin)
         self.assertEqual(len(self.db()["tasks"]),count)
+
+    def test_line_support(self):
+        admin={}; operator={}; other={}; partner={}
+        ap="/hooks/wo2.php?admin&tab=support"; public="/hooks/support.php"; pt="/hooks/portal.php?tab=tasks"
+        link="https://lin.ee/fictitious-test-only"
+        self.assertNotIn("LINE Call setup", self.request(ap)[1])
+        self.assertNotIn(link, self.request(public)[1])
+        self.assertIn("Messages only", self.request(public)[1])
+        self.assertIn("Message on LINE", self.request(public)[1])
+        self.assertEqual(self.request(public, {"hours":"2"})[0],405)
+        self.request(ap,{"pw":"local-only-test"},admin)
+        csrf=self.csrf(self.request(ap,cookies=admin)[1])
+        def post(path=ap, **fields):
+            self.assertEqual(self.request(path,dict(fields,csrf=csrf),admin)[0],302)
+            return self.request(path,cookies=admin)[1]
+        for email,name in [(A,"Operator"),(B,"Other assistant")]:
+            self.assertIn("created", post("/hooks/wo2.php?admin&tab=tasks",act="task_account_create",email=email,name=name))
+        post("/hooks/wo2.php?admin&tab=tasks",act="task_admin_save",title="Fixture task",details="Test",due="2027-01-05",priority="normal",assignee=B)
+        opts=dict(act="support_save",line_call_url=link,hours="2",confirmed="1",operator=A)
+        self.request(ap,dict(opts,csrf="bad"),admin)
+        self.assertFalse((self.data/"v2"/"support-settings.json").exists())
+        self.assertIn("confirm",post(**dict(opts,confirmed="0")))
+        self.assertIn("confirm",post(**dict(opts,line_call_url="https://line.me.evil.invalid/foo")))
+        self.assertIn("confirm",post(**dict(opts,line_call_url="https://line.me@evil.invalid/foo")))
+        self.assertIn("active task-only",post(**dict(opts,operator=P)))
+        self.assertIn("saved",post(**dict(opts,hours="0")))
+        self.assertNotIn(link,self.request(public)[1])
+        def login(email,cookies,kind):
+            self.request("/hooks/portal.php",{"email":email},cookies)
+            email_body=sorted((self.data/"v2"/"outbox").glob("*.html"))[-1].read_text()
+            u=html.unescape(re.search(r'href="([^"]*\?'+kind+r'=[a-f0-9]+)"',email_body).group(1))
+            self.assertEqual(self.request(u,cookies=cookies)[0],302)
+            return self.request(pt,cookies=cookies)[1]
+        op=login(A,operator,"tk"); oth=login(B,other,"tk"); deliv=login(P,partner,"k")
+        self.assertIn("Support duty",op); self.assertNotIn("Support duty",oth); self.assertNotIn("Support duty",deliv)
+        self.assertEqual(self.request(pt,{"act":"support_duty","csrf":self.csrf(oth),"hours":"2"},other)[0],403)
+        self.assertEqual(self.request(pt,{"act":"support_duty","csrf":"bad","hours":"2"},operator)[0],403)
+        self.assertIn("Support duty updated",self.request(pt,{"act":"support_duty","csrf":self.csrf(op),"hours":"2"},operator)[1])
+        page=self.request(public+"?ref=PRIVATE_SECRET")[1]
+        self.assertIn(link,page); self.assertIn("On duty",page)
+        self.assertNotIn("PRIVATE_SECRET",page); self.assertNotIn(A,page); self.assertNotIn(B,page)
+        support=self.request("/hooks/portal.php?tab=support",cookies=partner)[1]
+        self.assertIn(link,support); self.assertIn("Support",support)
+        self.assertNotIn(link,self.request("/hooks/portal.php?tab=support",cookies={})[1])
+        self.assertNotIn("Support duty",self.request("/hooks/portal.php?tab=support",cookies=other)[1])
+        # Customer mail and signed report use a stable support page, not operator identity or credentials.
+        lib=str(self.work/"lib2.php")
+        result=subprocess.check_output([PHP,"-r",f'require {json.dumps(lib)}; $j=j2_blank(); $j["code"]="ES-FIXTURE"; $j["business"]="estreet"; $j["status"]="approved"; $j["cust_email"]="client@example.invalid"; j2_save($j); echo c2_send($j["code"],"booked"); echo c2_sig($j["code"]);'],text=True)
+        self.assertRegex(result,r'^[a-f0-9]{64}$')
+        mail=sorted((self.data/"v2"/"outbox").glob("*.html"))[-1].read_text()
+        self.assertIn("https://estreet.jp/hooks/support.php",mail); self.assertNotIn(link,mail)
+        report=self.request("/hooks/report.php?c=ES-FIXTURE&t="+result)[1]
+        self.assertIn("https://estreet.jp/hooks/support.php",report)
+        self.assertNotIn("https://estreet.jp/hooks/support.php",self.request("/hooks/report.php?c=ES-FIXTURE&t=bad")[1])
+        state=self.data/"v2"/"support-settings.json"
+        d=json.loads(state.read_text()); d["available_until"]=int(time.time())-1; state.write_text(json.dumps(d))
+        self.assertNotIn(link,self.request(public)[1])
+        self.assertEqual(state.stat().st_mode & 0o777,0o600)
+        # Revoking operator access must stop live status even before the expiry.
+        post(**opts)
+        self.assertIn(link,self.request(public)[1])
+        post("/hooks/wo2.php?admin&tab=tasks",act="task_account_toggle",email=A,active="0")
+        self.assertNotIn(link,self.request(public)[1])
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

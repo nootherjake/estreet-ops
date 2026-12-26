@@ -369,7 +369,7 @@ function m_foot_partner(): string {
 /** Light footer for customers. */
 function m_foot_customer(string $brand, string $code): string {
     return '<tr><td style="' . m_t('background:#F8FAFC;border-top:1px solid #EEF2F7;padding:20px 28px;font-size:13px;color:#64748B;line-height:1.6') . '">'
-        . '<b style="color:#0B1220">Questions?</b> Just reply to this email. · ご不明点はこのメールにご返信ください。<br><span style="color:#94A3B8">' . e($brand) . ' · Booking ' . e($code) . '</span></td></tr>';
+        . '<b style="color:#0B1220">Questions?</b> Just reply to this email. · ご不明点はこのメールにご返信ください。<br>' . ($brand === 'eStreet!' ? '<a href="' . e(S2_PAGE) . '">Contact eStreet Support · サポートへ連絡</a><br>' : '') . '<span style="color:#94A3B8">' . e($brand) . ' · Booking ' . e($code) . '</span></td></tr>';
 }
 /** Simple note email (alerts to Jake, confirmations). */
 function m_simple(string $title, string $bodyHtml, string $pre = ''): string {

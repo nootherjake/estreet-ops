@@ -47,9 +47,9 @@ function shell2(string $inner, string $title = 'eStreet! partner portal', ?strin
     $tabs = '';
     if ($P && $tab !== null) {
         $t = fn($k, $ic, $l, $ja) => '<a class="' . ($tab === $k ? 'on' : '') . '" href="' . e($self . '?tab=' . $k) . '">' . ui_i($ic, 20) . '<span>' . $l . '</span><small>' . $ja . '</small></a>';
-        $tabs = '<nav class="tabbar noprint">' . $t('jobs', 'briefcase', 'Projects', '案件') . $t('tasks', 'list', 'Tasks', 'タスク') . $t('avail', 'calendar', 'Free', '空き') . $t('pay', 'wallet', 'Payouts', '支払') . $t('profile', 'user', 'Me', '登録情報') . '</nav>';
+        $tabs = '<nav class="tabbar noprint">' . $t('jobs', 'briefcase', 'Projects', '案件') . $t('tasks', 'list', 'Tasks', 'タスク') . $t('avail', 'calendar', 'Free', '空き') . $t('pay', 'wallet', 'Payouts', '支払') . $t('profile', 'user', 'Me', '登録情報') . $t('support', 'phone', 'Support', 'サポート') . '</nav>';
     }
-    echo ui_head($title, '@media(max-width:480px){.tabbar:not(.mob){max-width:calc(100% - 16px);width:calc(100% - 16px)}.tabbar:not(.mob) a{flex:1;min-width:0;padding:8px 2px 6px}}') . '<body>' . $bar . '<main class="wrap fade-in">' . $inner . '</main>' . $tabs . upload_js() . '</body></html>';
+    echo ui_head($title, '@media(max-width:480px){.tabbar:not(.mob){max-width:calc(100% - 16px);width:calc(100% - 16px);gap:2px;padding:4px}.tabbar:not(.mob) a{flex:1;min-width:0;padding:8px 1px 6px;font-size:10.5px}.tabbar:not(.mob) a small{font-size:9px}}') . '<body>' . $bar . '<main class="wrap fade-in">' . $inner . '</main>' . $tabs . upload_js() . '</body></html>';
     exit;
 }
 function j2_any_photos(array $j): int { return array_sum(array_map(fn($t) => count($t['before'] ?? []) + count($t['after'] ?? []), $j['checklist'] ?? [])); }
@@ -147,16 +147,23 @@ if (isset($_COOKIE[T2_COOKIE])) {
     if ($taskEmail === null) { t2_cookie('', time() - 3600); header('Location: ' . $self); exit; }
     $msg = '';
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        if (!same_origin() || !hash_equals(t2_csrf($token), t2_text($_POST['csrf'] ?? '', 64)) || ($_POST['act'] ?? '') !== 'task_update') {
+        if (!same_origin() || !hash_equals(t2_csrf($token), t2_text($_POST['csrf'] ?? '', 64))) {
             http_response_code(403); exit('Invalid task request.');
         }
-        try { $ok = t2_worker_save($taskEmail, true, $_POST); }
-        catch (Throwable $err) { $ok = false; }
-        $msg = flash($ok ? 'Saved. 保存しました。' : 'Unable to save this task. Reload or check its status and result.', !$ok);
+        $act = $_POST['act'] ?? '';
+        if ($act === 'support_duty') {
+            if (!s2_is_operator($taskEmail)) { http_response_code(403); exit('Invalid support request.'); }
+            $result = s2_duty($taskEmail, (string)($_POST['hours'] ?? ''));
+            $msg = flash(e($result), $result !== 'Support duty updated.');
+        } elseif ($act === 'task_update') {
+            try { $ok = t2_worker_save($taskEmail, true, $_POST); }
+            catch (Throwable $err) { $ok = false; }
+            $msg = flash($ok ? 'Saved. 保存しました。' : 'Unable to save this task. Reload or check its status and result.', !$ok);
+        } else { http_response_code(403); exit('Invalid task request.'); }
     }
     try { $page = t2_worker_page($taskEmail, true, t2_csrf($token), $self . '?tab=tasks'); }
     catch (Throwable $err) { http_response_code(503); exit('Tasks temporarily unavailable.'); }
-    echo ui_head('Tasks · eStreet!') . '<body><header class="appbar"><div class="in">' . ui_brand('Tasks · タスク') . '<span class="sp"></span><a class="ab" href="' . e($self . '?logout') . '">' . ui_i('logout', 20) . ' Sign out</a></div></header><main class="wrap fade-in">' . $msg . $page . '</main></body></html>';
+    echo ui_head('Tasks · eStreet!') . '<body><header class="appbar"><div class="in">' . ui_brand('Tasks · タスク') . '<span class="sp"></span><a class="ab" href="' . e($self . '?logout') . '">' . ui_i('logout', 20) . ' Sign out</a></div></header><main class="wrap fade-in">' . $msg . s2_operator_card($taskEmail, $self . '?tab=tasks', t2_csrf($token)) . $page . '</main></body></html>';
     exit;
 }
 
@@ -424,6 +431,7 @@ if (isset($_GET['j'], $_GET['e'], $_GET['t'])) {
     } elseif ($j['status'] === 'open') {
         $out .= ui_card('checkc', 'Checklist', 'チェックリスト（各項目の作業前・作業後の写真が必要です）', '<div class="jl">' . implode('', array_map(fn($t) => '<div class="task" style="margin:0"><div class="tt"><span class="tick" style="color:#94A3B8">' . ui_i('camera', 13) . '</span><div>' . e($t['en']) . ($t['ja'] ? '<div class="muted" style="font-weight:500">' . e($t['ja']) . '</div>' : '') . '</div></div></div>', $j['checklist'])) . '</div>');
     }
+    if (($j['business'] ?? 'estreet') === 'estreet') $out .= '<div class="noprint"><a class="b w" href="' . e(S2_PAGE) . '" rel="noreferrer noopener">' . ui_i('phone', 18) . ' Contact eStreet Support · サポートへ連絡</a></div>';
     $out .= '<div class="noprint" style="text-align:center;margin-top:8px"><a class="b w sm" href="' . e($self) . '">' . ui_i('home', 16) . 'My portal · マイポータル</a></div>';
     shell2($out, 'Project ' . $j['code'], me() ? 'jobs' : null);
 }
@@ -505,6 +513,10 @@ if (!$em || !p2_get($em)) {
 
 $P = p2_get($em);
 $tab = (string)($_GET['tab'] ?? 'jobs');
+if ($tab === 'support' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    header('Cache-Control: no-store');
+    shell2(s2_contact_card(), 'Support · eStreet!', 'support');
+}
 if ($tab === 'tasks' || ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['act'] ?? '') === 'task_update')) {
     header('Cache-Control: no-store');
     $msg = '';

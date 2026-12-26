@@ -635,6 +635,7 @@ function p2_login_email(string $em, string $link): void {
 }
 
 require_once __DIR__ . '/ui2.php';
+require_once __DIR__ . '/support2.php';
 require_once __DIR__ . '/cust2.php';
 require_once __DIR__ . '/pf2.php';
 require_once __DIR__ . '/rf2.php';
