@@ -203,6 +203,15 @@ function e($s): string {return htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTI
         self.assertNotIn("PRIVATE_SECRET",page); self.assertNotIn(A,page); self.assertNotIn(B,page)
         support=self.request("/hooks/portal.php?tab=support",cookies=partner)[1]
         self.assertIn(link,support); self.assertIn("Support",support)
+        nav = re.search(r'<nav class="tabbar partner-tabs[^>]*translate="no"[^>]*>(.*?)</nav>', support, re.S).group(1)
+        self.assertEqual(len(re.findall(r'<a\s', nav)), 6)
+        self.assertEqual(nav.count('aria-current="page"'), 1)
+        for route, label in [('jobs','Projects'),('tasks','Tasks'),('avail','Slots'),('pay','Payouts'),('profile','Profile'),('support','Support')]:
+            self.assertIn('?tab=' + route, nav)
+            self.assertIn('lang="en">' + label + '</span>', nav)
+        self.assertEqual(nav.count('lang="ja"'), 6)
+        self.assertNotIn('登録情報', nav)
+
         self.assertNotIn(link,self.request("/hooks/portal.php?tab=support",cookies={})[1])
         self.assertNotIn("Support duty",self.request("/hooks/portal.php?tab=support",cookies=other)[1])
         # Customer mail and signed report use a stable support page, not operator identity or credentials.
