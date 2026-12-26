@@ -42,14 +42,24 @@ function shell2(string $inner, string $title = 'eStreet! partner portal', ?strin
     if ($P && !viewing_as() && function_exists('rc_banner')) $inner = rc_banner($P) . $inner;
     $ini = $P ? strtoupper(implode('', array_map(fn($w) => mb_substr($w, 0, 1), array_slice(preg_split('/\s+/', trim(preg_replace('/\(.*?\)/', '', $P['name']))), 0, 2)))) : '';
     $vb = viewing_as() ? '<div class="callout t-amber" style="margin:0;border-radius:0;justify-content:center"><span>Viewing as <b>' . e(p2_name(viewing_as())) . '</b> (read only, what they see) · <a href="' . e($self . '?endview') . '">Stop viewing</a></span></div>' : '';
-    $bar = $vb . '<header class="appbar"><meta charset="utf-8"><div class="in">' . ui_brand('Partner · パートナー') . '<span class="sp"></span>'
-        . ($P ? '<a class="ab" href="' . e($self . '?tab=profile') . '" title="My details"><span class="av">' . e($ini) . '</span></a>' : '') . '</div></header>';
+    $bar = $vb . '<header class="appbar partner-appbar notranslate" translate="no"><meta charset="utf-8"><div class="in">' . ui_brand('Partner') . '<span class="sp"></span>'
+        . ($P ? '<a class="ab" href="' . e($self . '?tab=profile') . '" title="My details / マイ情報"><span class="av">' . e($ini) . '</span></a>' : '') . '</div></header>';
     $tabs = '';
     if ($P && $tab !== null) {
-        $t = fn($k, $ic, $l, $ja) => '<a class="' . ($tab === $k ? 'on' : '') . '" href="' . e($self . '?tab=' . $k) . '">' . ui_i($ic, 20) . '<span>' . $l . '</span><small>' . $ja . '</small></a>';
-        $tabs = '<nav class="tabbar noprint">' . $t('jobs', 'briefcase', 'Projects', '案件') . $t('tasks', 'list', 'Tasks', 'タスク') . $t('avail', 'calendar', 'Free', '空き') . $t('pay', 'wallet', 'Payouts', '支払') . $t('profile', 'user', 'Me', '登録情報') . $t('support', 'phone', 'Support', 'サポート') . '</nav>';
+        $t = fn($k, $ic, $l, $ja) => '<a class="' . ($tab === $k ? 'on' : '') . '"' . ($tab === $k ? ' aria-current="page"' : '') . ' href="' . e($self . '?tab=' . $k) . '">' . ui_i($ic, 20) . '<span lang="en">' . e($l) . '</span><small lang="ja">' . e($ja) . '</small></a>';
+        $tabs = '<nav class="tabbar partner-tabs noprint notranslate" aria-label="Partner navigation / パートナーメニュー" translate="no">' . $t('jobs', 'briefcase', 'Projects', '案件') . $t('tasks', 'list', 'Tasks', 'タスク') . $t('avail', 'calendar', 'Slots', '空き枠') . $t('pay', 'wallet', 'Payouts', '支払') . $t('profile', 'user', 'Profile', '設定') . $t('support', 'phone', 'Support', 'サポート') . '</nav>';
     }
-    echo ui_head($title, '@media(max-width:480px){.tabbar:not(.mob){max-width:calc(100% - 16px);width:calc(100% - 16px);gap:2px;padding:4px}.tabbar:not(.mob) a{flex:1;min-width:0;padding:8px 1px 6px;font-size:10.5px}.tabbar:not(.mob) a small{font-size:9px}}') . '<body>' . $bar . '<main class="wrap fade-in">' . $inner . '</main>' . $tabs . upload_js() . '</body></html>';
+    $navCss = <<<'CSS'
+.partner-tabs{box-sizing:border-box;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));width:min(560px,calc(100% - 20px));max-width:none;gap:3px;padding:5px;border-radius:20px;background:rgba(255,255,255,.98)}
+.partner-tabs a{min-width:0;min-height:54px;padding:7px 1px 6px;gap:3px;justify-content:center;border-radius:13px;font-size:11px;font-weight:700;line-height:1.1;color:#475569;overflow:hidden}
+.partner-tabs a svg{width:20px;height:20px;flex:none;stroke-width:1.8}
+.partner-tabs a span,.partner-tabs a small{display:block;max-width:100%;white-space:nowrap;text-align:center;line-height:1.1}
+.partner-tabs a small{font-size:9.5px;font-weight:500;opacity:1;color:#64748b}
+.partner-tabs a.on{background:#E8F0FE;color:#1D4ED8}.partner-tabs a.on small{color:#1D4ED8}
+.partner-tabs a:focus-visible{outline:2px solid #1D4ED8;outline-offset:-2px}
+@media(max-width:360px){.partner-tabs{width:calc(100% - 12px);gap:2px;padding:4px}.partner-tabs a{font-size:10px;gap:2px;padding:6px 0 5px}.partner-tabs a small{font-size:9px}}
+CSS;
+    echo ui_head($title, $navCss) . '<body>' . $bar . '<main class="wrap fade-in">' . $inner . '</main>' . $tabs . upload_js() . '</body></html>';
     exit;
 }
 function j2_any_photos(array $j): int { return array_sum(array_map(fn($t) => count($t['before'] ?? []) + count($t['after'] ?? []), $j['checklist'] ?? [])); }
