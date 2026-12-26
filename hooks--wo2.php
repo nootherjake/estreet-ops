@@ -18,7 +18,7 @@ $u = $self . '?admin';
 function css3(): string {
     return <<<'CSS'
 .adm{display:grid;grid-template-columns:264px minmax(0,1fr);min-height:100vh;background:linear-gradient(90deg,#0B1220 264px,transparent 264px)}
-.snav{position:sticky;top:0;height:100vh;background:var(--night);color:#fff;padding:24px 16px 20px;display:flex;flex-direction:column;gap:4px;overflow:hidden}
+.snav{position:sticky;top:0;height:100vh;background:var(--night);color:#fff;padding:24px 16px 20px;display:flex;flex-direction:column;gap:4px;overflow-x:hidden;overflow-y:auto}
 .snav .logo{padding:2px 10px 22px;display:flex;align-items:center;gap:10px}.snav .logo .brand{font-size:23px}
 .snav .lbl{font-size:10.5px;font-weight:800;letter-spacing:.14em;color:#64748B;text-transform:uppercase;padding:14px 12px 6px}
 .snav a{display:flex;gap:12px;align-items:center;color:#CBD5E1;padding:11px 12px;border-radius:13px;font-weight:600;font-size:14.5px;text-decoration:none}
@@ -54,7 +54,7 @@ function shell3(string $inner, string $title = 'eStreet! Work orders'): never {
         $all = j2_list(); $tab = isset($_GET['job']) ? '' : (string)($_GET['tab'] ?? 'jobs');
         $need = count(array_filter($all, fn($j) => in_array($j['status'], ['draft', 'submitted', 'approved'], true)));
         $topay = count(array_filter($all, fn($j) => $j['status'] === 'approved'));
-        $items = [['jobs', 'home', 'Dashboard', $need ? '<span class="cnt">' . $need . '</span>' : ''], ['pay', 'wallet', 'To pay', $topay ? '<span class="cnt">' . $topay . '</span>' : ''], ['partners', 'users', 'Partners', pf_applicants() ? '<span class="cnt">' . count(pf_applicants()) . ' new</span>' : '<span class="cnt soft">' . count(p2_all()) . '</span>'], ['tasks', 'list', 'Tasks', ''], ['schedule', 'calendar', 'Schedule', ''], ['refer', 'spark', 'Referrals', ''], ['expenses', 'receipt', 'Expenses', function_exists('ex_pending_count') && ex_pending_count() ? '<span class="cnt">' . ex_pending_count() . '</span>' : ''], ['add', 'plus', 'Add project', '']];
+        $items = [['jobs', 'home', 'Dashboard', $need ? '<span class="cnt">' . $need . '</span>' : ''], ['pay', 'wallet', 'To pay', $topay ? '<span class="cnt">' . $topay . '</span>' : ''], ['partners', 'users', 'Partners', pf_applicants() ? '<span class="cnt">' . count(pf_applicants()) . ' new</span>' : '<span class="cnt soft">' . count(p2_all()) . '</span>'], ['tasks', 'list', 'Tasks', ''], ['support', 'phone', 'Support', ''], ['schedule', 'calendar', 'Schedule', ''], ['refer', 'spark', 'Referrals', ''], ['expenses', 'receipt', 'Expenses', function_exists('ex_pending_count') && ex_pending_count() ? '<span class="cnt">' . ex_pending_count() . '</span>' : ''], ['add', 'plus', 'Add project', '']];
         $side = '<aside class="snav"><div class="logo">' . ui_brand() . '<span class="chip t-blue" style="background:rgba(59,130,246,.2);color:#BFDBFE">Ops</span></div><div class="lbl">Work orders</div>'
             . implode('', array_map(fn($i) => '<a class="' . ($tab === $i[0] ? 'on' : '') . '" href="' . e($u . '&tab=' . $i[0]) . '">' . ui_i($i[1], 19) . $i[2] . $i[3] . '</a>', $items))
             . '<div class="lbl">Links</div><a href="' . e($C['portal_url']) . '" target="_blank">' . ui_i('briefcase', 19) . 'Partner app</a><a href="https://dashboard.stripe.com" target="_blank" rel="noopener">' . ui_i('receipt', 19) . 'Stripe</a><a href="/admin/calendar.php">' . ui_i('spark', 19) . 'Check-outs</a>'
@@ -110,6 +110,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $act = (string)($_POST['act'] ?? ''); $code = (string)($_POST['code'] ?? ''); $note = trim(mb_substr((string)($_POST['note'] ?? ''), 0, 800));
     $back = $u . '&job=' . rawurlencode($code);
 
+    if ($act === 'support_save') {
+        header('Cache-Control: no-store');
+        $result = s2_save((string)($_POST['line_call_url'] ?? ''), (string)($_POST['hours'] ?? ''), ($_POST['confirmed'] ?? '') === '1', (string)($_POST['operator'] ?? ''));
+        go($u . '&tab=support', $result);
+    }
     if (str_starts_with($act, 'task_')) {
         header('Cache-Control: no-store');
         $email = t2_email($_POST['email'] ?? '');
@@ -455,6 +460,10 @@ $nav = '';
 $ADM_IN = true;
 $fl = $flash ? '<div class="flash">' . ui_i('checkc', 20) . '<div>' . e($flash) . '</div></div>' : '';
 
+if ($tab === 'support') {
+    header('Cache-Control: no-store');
+    shell3($fl . s2_admin_page($u . '&tab=support', csrf3()), 'Support · eStreet! Ops');
+}
 if ($tab === 'tasks') {
     header('Cache-Control: no-store');
     try { $page = t2_admin_page($u . '&tab=tasks', csrf3()); }

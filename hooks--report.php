@@ -70,4 +70,5 @@ page('Photo report ' . $j['code'], $msg
     . '<div class="noprint" style="margin-bottom:16px"><button class="k" onclick="window.print()">' . ui_i('print', 18) . 'Save as PDF / print · PDF保存・印刷</button></div>'
     . ($areas !== '' ? $areas : ui_empty('image', 'No photos. · 写真はありません。'))
     . $prob
+    . (c2_brand($j) === 'eStreet!' ? '<div class="noprint"><a class="b w" rel="noreferrer noopener" href="' . e(S2_PAGE) . '">Contact eStreet Support · サポートへ連絡</a></div>' : '')
     . '<p class="muted" style="text-align:center">' . e(c2_brand($j)) . ' · Questions? Reply to our email. · ご不明点はメールにご返信ください。</p>');

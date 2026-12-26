@@ -134,6 +134,7 @@ function c2_send(string $code, string $kind): string {
             break;
         default: return 'Unknown email.';
     }
+    if ($brand === 'eStreet!') $text .= "\n\nContact eStreet Support / サポートへ連絡: " . S2_PAGE;
     if (!c2_mail($to, $subject, $html, $text, $photos, $brand, w2_thread($j['code'], $to))) return 'The email could not be sent.';
     j2_locked($code, function (&$j) use ($kind, $to) { $j['cust_mail'][$kind] = date('c'); j2_note($j, 'Customer emailed: ' . ['booked' => 'booking confirmation', 'reminder' => 'day-before reminder', 'report' => 'photo report', 'review' => 'review request'][$kind] . " ($to)"); });
     return '';
