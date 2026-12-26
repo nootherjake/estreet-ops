@@ -6,6 +6,7 @@
  */
 declare(strict_types=1);
 require dirname(__DIR__, 2) . '/workorders/lib2.php';
+require_once dirname(__DIR__, 2) . '/workorders/tasks2.php';
 header('X-Robots-Tag: noindex, nofollow');
 header('Referrer-Policy: same-origin');
 header('X-Frame-Options: DENY');
@@ -46,9 +47,9 @@ function shell2(string $inner, string $title = 'eStreet! partner portal', ?strin
     $tabs = '';
     if ($P && $tab !== null) {
         $t = fn($k, $ic, $l, $ja) => '<a class="' . ($tab === $k ? 'on' : '') . '" href="' . e($self . '?tab=' . $k) . '">' . ui_i($ic, 20) . '<span>' . $l . '</span><small>' . $ja . '</small></a>';
-        $tabs = '<nav class="tabbar noprint">' . $t('jobs', 'briefcase', 'Projects', '案件') . $t('avail', 'calendar', 'Free', '空き') . $t('pay', 'wallet', 'Payouts', '支払') . $t('profile', 'user', 'Me', '登録情報') . '</nav>';
+        $tabs = '<nav class="tabbar noprint">' . $t('jobs', 'briefcase', 'Projects', '案件') . $t('tasks', 'list', 'Tasks', 'タスク') . $t('avail', 'calendar', 'Free', '空き') . $t('pay', 'wallet', 'Payouts', '支払') . $t('profile', 'user', 'Me', '登録情報') . '</nav>';
     }
-    echo ui_head($title) . '<body>' . $bar . '<main class="wrap fade-in">' . $inner . '</main>' . $tabs . upload_js() . '</body></html>';
+    echo ui_head($title, '@media(max-width:480px){.tabbar:not(.mob){max-width:calc(100% - 16px);width:calc(100% - 16px)}.tabbar:not(.mob) a{flex:1;min-width:0;padding:8px 2px 6px}}') . '<body>' . $bar . '<main class="wrap fade-in">' . $inner . '</main>' . $tabs . upload_js() . '</body></html>';
     exit;
 }
 function j2_any_photos(array $j): int { return array_sum(array_map(fn($t) => count($t['before'] ?? []) + count($t['after'] ?? []), $j['checklist'] ?? [])); }
@@ -119,6 +120,45 @@ const SESS_DAYS = 90;
 function sign_in_as(string $em): void { cookie2(p2_token_new('sess', $em, 86400 * SESS_DAYS), time() + 86400 * SESS_DAYS); }
 function csrf2(): string { return substr(hash_hmac('sha256', 'csrf|' . ($_COOKIE['w2p'] ?? ''), wo_key()), 0, 32); }
 function cookie2(string $v, int $exp): void { setcookie('w2p', $v, ['expires' => $exp, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax']); }
+
+/* Task-only sessions use separate tokens and are dispatched before ANY
+ * delivery-partner route (including signed job links, uploads and applications).
+ * They cannot fall through to the regular partner action handlers. */
+if (isset($_GET['tk'])) {
+    header('Cache-Control: no-store');
+    try { $session = t2_consume_link(t2_text($_GET['tk'], 64)); }
+    catch (Throwable $err) { $session = null; }
+    if ($session === null) shell2('<div class="card p"><h2>Task sign-in link expired or invalid</h2><a href="' . e($self) . '">Request a new link</a></div>');
+    // Do not retain a prior delivery-partner identity on this browser.
+    cookie2('', time() - 3600);
+    setcookie('w2v', '', ['expires' => time() - 3600, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax']);
+    t2_cookie($session, time() + 7 * 86400);
+    header('Location: ' . $self . '?tab=tasks'); exit;
+}
+if (isset($_COOKIE[T2_COOKIE])) {
+    header('Cache-Control: no-store');
+    $token = t2_text($_COOKIE[T2_COOKIE], 64);
+    if (isset($_GET['logout'])) {
+        try { t2_revoke($token); } catch (Throwable $err) {}
+        t2_cookie('', time() - 3600); header('Location: ' . $self); exit;
+    }
+    try { $taskEmail = t2_session_identity($token); }
+    catch (Throwable $err) { http_response_code(503); exit('Tasks temporarily unavailable.'); }
+    if ($taskEmail === null) { t2_cookie('', time() - 3600); header('Location: ' . $self); exit; }
+    $msg = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (!same_origin() || !hash_equals(t2_csrf($token), t2_text($_POST['csrf'] ?? '', 64)) || ($_POST['act'] ?? '') !== 'task_update') {
+            http_response_code(403); exit('Invalid task request.');
+        }
+        try { $ok = t2_worker_save($taskEmail, true, $_POST); }
+        catch (Throwable $err) { $ok = false; }
+        $msg = flash($ok ? 'Saved. 保存しました。' : 'Unable to save this task. Reload or check its status and result.', !$ok);
+    }
+    try { $page = t2_worker_page($taskEmail, true, t2_csrf($token), $self . '?tab=tasks'); }
+    catch (Throwable $err) { http_response_code(503); exit('Tasks temporarily unavailable.'); }
+    echo ui_head('Tasks · eStreet!') . '<body><header class="appbar"><div class="in">' . ui_brand('Tasks · タスク') . '<span class="sp"></span><a class="ab" href="' . e($self . '?logout') . '">' . ui_i('logout', 20) . ' Sign out</a></div></header><main class="wrap fade-in">' . $msg . $page . '</main></body></html>';
+    exit;
+}
 
 /* Admin view-as: opened from the Partners page, read only, ends after 30 minutes. */
 if (isset($_GET['as'], $_GET['x'], $_GET['s'])) {
@@ -452,18 +492,34 @@ if (!$em || !p2_get($em)) {
         if (count(array_filter($rl, fn($t, $k) => str_starts_with((string)$k, $try . '|'), ARRAY_FILTER_USE_BOTH)) < 5) {
             $rl[$try . '|' . microtime(true)] = time(); w2_write('login_rate.json', $rl);
             if ($key = p2_by_login($try)) p2_login_email($key, w2_cfg()['portal_url'] . '?k=' . p2_token_new('login', $key, 1800));
+            else { try { t2_send_login($try); } catch (Throwable $err) {} }
         }
         $sent = flash('If that email is registered, a sign-in link is on its way. Check your inbox.<br><span class="muted">登録済みのメールアドレスであれば、ログインリンクをお送りしました。</span>');
     }
     shell2($sent . '<section class="hero" style="padding:28px 24px"><div class="eyebrow">Partner app · パートナーアプリ</div><h1 style="margin-top:8px">Your projects, deliverables and pay in one place.</h1><div class="sub">案件・成果物・報酬をひとつの場所で。</div>'
         . '<div class="kpis"><div class="kp"><b>' . ui_i('briefcase', 22) . '</b><span>Accept projects<br>案件を受ける</span></div><div class="kp"><b>' . ui_i('file', 22) . '</b><span>Submit deliverables<br>成果物を提出する</span></div><div class="kp"><b>' . ui_i('wallet', 22) . '</b><span>Pay &amp; statements<br>報酬・支払通知書</span></div></div></section>'
-        . ui_card('mail', 'Sign in', 'No password needed · パスワード不要', '<p class="muted" style="margin:0 0 6px">Enter the email we send your work orders to. We will email you a sign-in link.<br>作業指示書を受け取っているメールアドレスを入力してください。ログインリンクをお送りします。</p>'
+        . ui_card('mail', 'Sign in', 'No password needed · パスワード不要', '<p class="muted" style="margin:0 0 6px">Enter your registered work or tasks email. We will email you a sign-in link.<br>作業指示書を受け取っているメールアドレスを入力してください。ログインリンクをお送りします。</p>'
         . '<form method="post"><input type="email" name="email" placeholder="you@example.com" required autocomplete="email"><button class="k">' . ui_i('send', 18) . 'Email me a sign-in link · ログインリンクを送る</button></form>', 'c-ink')
         . ui_card('users', 'New partner company?', '協力会社として登録', '<p class="muted" style="margin:0 0 8px">Companies and freelancers in AI and digital transformation, information security, IT and engineering, professional services, supply chain and logistics, and property and facilities: tell us what you do and your rates, and we match you with projects that fit.<br>AI・DX推進、情報セキュリティ、IT・エンジニアリング、専門サービス、サプライチェーン・物流、不動産・施設管理の会社・個人事業主の方へ。対応業務と単価をご登録いただくと、条件に合う案件をご案内します。</p><a class="b w" href="/partners/apply/">Apply · 登録申請 &#8594;</a>'));
 }
 
 $P = p2_get($em);
 $tab = (string)($_GET['tab'] ?? 'jobs');
+if ($tab === 'tasks' || ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['act'] ?? '') === 'task_update')) {
+    header('Cache-Control: no-store');
+    $msg = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (!same_origin() || !hash_equals(csrf2(), t2_text($_POST['csrf'] ?? '', 32)) || ($_POST['act'] ?? '') !== 'task_update' || viewing_as()) {
+            http_response_code(403); exit('Invalid task request.');
+        }
+        try { $ok = t2_worker_save($em, false, $_POST); }
+        catch (Throwable $err) { $ok = false; }
+        $msg = flash($ok ? 'Saved. 保存しました。' : 'Unable to save this task. Reload or check its status and result.', !$ok);
+    }
+    try { $page = t2_worker_page($em, false, csrf2(), $self . '?tab=tasks', viewing_as() !== null); }
+    catch (Throwable $err) { $page = '<div class="card p">Tasks are temporarily unavailable.</div>'; }
+    shell2($msg . $page, 'Tasks · eStreet!', 'tasks');
+}
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!same_origin() || !hash_equals(csrf2(), (string)($_POST['csrf'] ?? ''))) shell2('<div class="card p">Session expired. <a href="' . e($self) . '">Reload</a></div>');

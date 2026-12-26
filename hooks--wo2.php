@@ -7,6 +7,7 @@
 declare(strict_types=1);
 require dirname(__DIR__, 2) . '/workorders/lib2.php';
 require_once dirname(__DIR__, 2) . '/workorders/cs2.php';
+require_once dirname(__DIR__, 2) . '/workorders/tasks2.php';
 header('X-Robots-Tag: noindex, nofollow');
 header('Referrer-Policy: same-origin');
 header('X-Frame-Options: DENY');
@@ -40,7 +41,7 @@ form.inline{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;margin
 .sum dl{display:grid;grid-template-columns:auto 1fr;gap:10px 14px;margin:0;font-size:14.5px}.sum dt{color:var(--muted);font-size:13px}.sum dd{margin:0;text-align:right;font-weight:650}.sum .tot{font-size:30px;font-weight:800;letter-spacing:-.04em}
 .hist div{position:relative;padding:0 0 12px 18px;font-size:13px;color:var(--ink2)}.hist div:before{content:"";position:absolute;left:3px;top:6px;width:7px;height:7px;border-radius:50%;background:#CBD5E1}.hist div:after{content:"";position:absolute;left:6px;top:15px;bottom:0;width:1px;background:var(--line)}.hist div:last-child:after{display:none}.hist span{color:var(--muted);font-size:12px;display:block}
 .mob{display:none}
-@media (max-width:980px){.adm{grid-template-columns:1fr;background:none}.snav{display:none}.mob{display:block}.tabbar.mob{display:flex}.hero .row{flex-wrap:wrap}.hero .row>div:last-child{text-align:left!important;flex-basis:100%}.mainc .wrap{padding:18px 14px 120px}.cols{grid-template-columns:1fr}.aside{position:static}.kpis{grid-template-columns:1fr 1fr}}
+@media (max-width:980px){.adm{grid-template-columns:1fr;background:none}.snav{display:none}.mob{display:block}.tabbar.mob{display:flex;max-width:calc(100% - 16px);overflow-x:auto;justify-content:flex-start}.tabbar.mob a{flex-shrink:0}.hero .row{flex-wrap:wrap}.hero .row>div:last-child{text-align:left!important;flex-basis:100%}.mainc .wrap{padding:18px 14px 120px}.cols{grid-template-columns:1fr}.aside{position:static}.kpis{grid-template-columns:1fr 1fr}}
 @media (max-width:720px){.grid{grid-template-columns:1fr}.savebar{margin:20px -20px -20px}}
 CSS;
 }
@@ -53,7 +54,7 @@ function shell3(string $inner, string $title = 'eStreet! Work orders'): never {
         $all = j2_list(); $tab = isset($_GET['job']) ? '' : (string)($_GET['tab'] ?? 'jobs');
         $need = count(array_filter($all, fn($j) => in_array($j['status'], ['draft', 'submitted', 'approved'], true)));
         $topay = count(array_filter($all, fn($j) => $j['status'] === 'approved'));
-        $items = [['jobs', 'home', 'Dashboard', $need ? '<span class="cnt">' . $need . '</span>' : ''], ['pay', 'wallet', 'To pay', $topay ? '<span class="cnt">' . $topay . '</span>' : ''], ['partners', 'users', 'Partners', pf_applicants() ? '<span class="cnt">' . count(pf_applicants()) . ' new</span>' : '<span class="cnt soft">' . count(p2_all()) . '</span>'], ['schedule', 'calendar', 'Schedule', ''], ['refer', 'spark', 'Referrals', ''], ['expenses', 'receipt', 'Expenses', function_exists('ex_pending_count') && ex_pending_count() ? '<span class="cnt">' . ex_pending_count() . '</span>' : ''], ['add', 'plus', 'Add project', '']];
+        $items = [['jobs', 'home', 'Dashboard', $need ? '<span class="cnt">' . $need . '</span>' : ''], ['pay', 'wallet', 'To pay', $topay ? '<span class="cnt">' . $topay . '</span>' : ''], ['partners', 'users', 'Partners', pf_applicants() ? '<span class="cnt">' . count(pf_applicants()) . ' new</span>' : '<span class="cnt soft">' . count(p2_all()) . '</span>'], ['tasks', 'list', 'Tasks', ''], ['schedule', 'calendar', 'Schedule', ''], ['refer', 'spark', 'Referrals', ''], ['expenses', 'receipt', 'Expenses', function_exists('ex_pending_count') && ex_pending_count() ? '<span class="cnt">' . ex_pending_count() . '</span>' : ''], ['add', 'plus', 'Add project', '']];
         $side = '<aside class="snav"><div class="logo">' . ui_brand() . '<span class="chip t-blue" style="background:rgba(59,130,246,.2);color:#BFDBFE">Ops</span></div><div class="lbl">Work orders</div>'
             . implode('', array_map(fn($i) => '<a class="' . ($tab === $i[0] ? 'on' : '') . '" href="' . e($u . '&tab=' . $i[0]) . '">' . ui_i($i[1], 19) . $i[2] . $i[3] . '</a>', $items))
             . '<div class="lbl">Links</div><a href="' . e($C['portal_url']) . '" target="_blank">' . ui_i('briefcase', 19) . 'Partner app</a><a href="https://dashboard.stripe.com" target="_blank" rel="noopener">' . ui_i('receipt', 19) . 'Stripe</a><a href="/admin/calendar.php">' . ui_i('spark', 19) . 'Check-outs</a>'
@@ -108,6 +109,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals(csrf3(), (string)($_POST['csrf'] ?? ''))) shell3('<div class="card p">Session expired. <a href="' . e($u) . '">Reload</a></div>');
     $act = (string)($_POST['act'] ?? ''); $code = (string)($_POST['code'] ?? ''); $note = trim(mb_substr((string)($_POST['note'] ?? ''), 0, 800));
     $back = $u . '&job=' . rawurlencode($code);
+
+    if (str_starts_with($act, 'task_')) {
+        header('Cache-Control: no-store');
+        $email = t2_email($_POST['email'] ?? '');
+        try {
+            $r = match ($act) {
+                'task_account_create' => t2_add_account($email, t2_text($_POST['name'] ?? '', 120)),
+                'task_account_toggle' => t2_toggle_account($email, ($_POST['active'] ?? '') === '1'),
+                'task_admin_save' => t2_admin_save($_POST),
+                'task_admin_status' => t2_admin_status(t2_text($_POST['id'] ?? '', 32), t2_text($_POST['rev'] ?? '', 20), t2_text($_POST['status'] ?? '', 20)),
+                default => 'Unknown task action.',
+            };
+        } catch (Throwable $err) { $r = 'Tasks could not be saved. Please try again.'; }
+        go($u . '&tab=tasks', $r);
+    }
 
     if (function_exists('pe_admin_act') && ($r = pe_admin_act($act)) !== null) go($u . '&tab=partners', $r);
     if (function_exists('av_admin_act') && ($r = av_admin_act($act)) !== null) go($u . '&tab=schedule', $r);
@@ -438,6 +454,13 @@ $tab = (string)($_GET['tab'] ?? 'jobs');
 $nav = '';
 $ADM_IN = true;
 $fl = $flash ? '<div class="flash">' . ui_i('checkc', 20) . '<div>' . e($flash) . '</div></div>' : '';
+
+if ($tab === 'tasks') {
+    header('Cache-Control: no-store');
+    try { $page = t2_admin_page($u . '&tab=tasks', csrf3()); }
+    catch (Throwable $err) { $page = '<div class="card p">Tasks are temporarily unavailable.</div>'; }
+    shell3($fl . $page, 'Tasks · eStreet! Ops');
+}
 
 if (isset($_GET['sheet']) && ($sj = j2_load((string)$_GET['sheet']))) { echo project_sheet_page($sj); exit; }
 /* ---------- one job ---------- */
