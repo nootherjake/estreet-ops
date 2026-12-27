@@ -8,6 +8,8 @@ declare(strict_types=1);
 require dirname(__DIR__, 2) . '/workorders/lib2.php';
 require_once dirname(__DIR__, 2) . '/workorders/cs2.php';
 require_once dirname(__DIR__, 2) . '/workorders/tasks2.php';
+$rb2Module = dirname(__DIR__, 2) . '/workorders/rebook2.php';
+if (is_file($rb2Module)) require_once $rb2Module;
 header('X-Robots-Tag: noindex, nofollow');
 header('Referrer-Policy: same-origin');
 header('X-Frame-Options: DENY');
@@ -55,6 +57,7 @@ function shell3(string $inner, string $title = 'eStreet! Work orders'): never {
         $need = count(array_filter($all, fn($j) => in_array($j['status'], ['draft', 'submitted', 'approved'], true)));
         $topay = count(array_filter($all, fn($j) => $j['status'] === 'approved'));
         $items = [['jobs', 'home', 'Dashboard', $need ? '<span class="cnt">' . $need . '</span>' : ''], ['pay', 'wallet', 'To pay', $topay ? '<span class="cnt">' . $topay . '</span>' : ''], ['partners', 'users', 'Partners', pf_applicants() ? '<span class="cnt">' . count(pf_applicants()) . ' new</span>' : '<span class="cnt soft">' . count(p2_all()) . '</span>'], ['tasks', 'list', 'Tasks', ''], ['support', 'phone', 'Support', ''], ['schedule', 'calendar', 'Schedule', ''], ['refer', 'spark', 'Referrals', ''], ['expenses', 'receipt', 'Expenses', function_exists('ex_pending_count') && ex_pending_count() ? '<span class="cnt">' . ex_pending_count() . '</span>' : ''], ['add', 'plus', 'Add project', '']];
+        if (function_exists('rb2_enabled') && rb2_enabled()) $items[] = ['rebook', 'list', 'Rebooking register', ''];
         $side = '<aside class="snav"><div class="logo">' . ui_brand() . '<span class="chip t-blue" style="background:rgba(59,130,246,.2);color:#BFDBFE">Ops</span></div><div class="lbl">Work orders</div>'
             . implode('', array_map(fn($i) => '<a class="' . ($tab === $i[0] ? 'on' : '') . '" href="' . e($u . '&tab=' . $i[0]) . '">' . ui_i($i[1], 19) . $i[2] . $i[3] . '</a>', $items))
             . '<div class="lbl">Links</div><a href="' . e($C['portal_url']) . '" target="_blank">' . ui_i('briefcase', 19) . 'Partner app</a><a href="https://dashboard.stripe.com" target="_blank" rel="noopener">' . ui_i('receipt', 19) . 'Stripe</a><a href="/admin/calendar.php">' . ui_i('spark', 19) . 'Check-outs</a>'
@@ -110,6 +113,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $act = (string)($_POST['act'] ?? ''); $code = (string)($_POST['code'] ?? ''); $note = trim(mb_substr((string)($_POST['note'] ?? ''), 0, 800));
     $back = $u . '&job=' . rawurlencode($code);
 
+    if (str_starts_with($act, 'rebook_')) {
+        header('Cache-Control: no-store');
+        if (!function_exists('rb2_enabled') || !rb2_enabled()) { http_response_code(404); exit('Not available.'); }
+        go($u . '&tab=rebook', rb2_dispatch($_POST));
+    }
     if ($act === 'support_save') {
         header('Cache-Control: no-store');
         $result = s2_save((string)($_POST['line_call_url'] ?? ''), (string)($_POST['hours'] ?? ''), ($_POST['confirmed'] ?? '') === '1', (string)($_POST['operator'] ?? ''));
@@ -460,6 +468,13 @@ $nav = '';
 $ADM_IN = true;
 $fl = $flash ? '<div class="flash">' . ui_i('checkc', 20) . '<div>' . e($flash) . '</div></div>' : '';
 
+if ($tab === 'rebook') {
+    header('Cache-Control: no-store');
+    if (!function_exists('rb2_enabled') || !rb2_enabled()) { http_response_code(404); exit('Not available.'); }
+    try { $page = rb2_page($u . '&tab=rebook', csrf3()); }
+    catch (Throwable $err) { $page = '<div class="card p">Register unavailable. Verify before retrying.</div>'; }
+    shell3($fl . $page, 'Rebooking register · eStreet! Ops');
+}
 if ($tab === 'support') {
     header('Cache-Control: no-store');
     shell3($fl . s2_admin_page($u . '&tab=support', csrf3()), 'Support · eStreet! Ops');
