@@ -236,13 +236,17 @@ if (isset($_GET['j'], $_GET['e'], $_GET['t'])) {
             $j = j2_load($code);
             $when = $j['day'] ? day_short($j['day']) . ' ' . $j['time'] : '';
             if ($res === 'accepted') {
+                try { if (function_exists('bc_customer_sync')) bc_customer_sync($code); } catch (Throwable $e) { w2_log('staffing update pending: ' . $code); }
                 j2_email($j, 'confirmed', $em);
                 w2_alert("Accepted: {$j['code']} $when", "$name accepted {$j['code']} ($when, {$j['name']}).", false, $j['code']);
                 $msg = flash('<b>Booked! This project is yours.</b><br><span class="muted">この案件はあなたに決まりました。発注内容をメールでお送りしました。</span><br><a class="b k sm" style="margin-top:10px;display:inline-flex" href="' . e($self) . '">Go to my projects · 自分の案件へ</a>');
             } elseif ($res === 'gone') $msg = flash('<b>Sorry, another partner took this project.</b><br><span class="muted">他のパートナーに決まりました。</span>', true);
             elseif ($res === 'declined' || $res === 'dropped') {
                 w2_alert(($res === 'dropped' ? 'Partner dropped' : 'Declined') . ": {$j['code']} $when", "$name " . ($res === 'dropped' ? 'dropped' : 'declined') . " {$j['code']}.\nReason: " . REASONS2[$reason][0] . ($note !== '' ? "\nNote: $note" : '') . ($res === 'dropped' ? "\n\nThe project is open again and has been re-sent to the other partners." : ''), $res === 'dropped', $j['code']);
-                if ($res === 'dropped') foreach (j2_to_offer($j) as $p) if ($p !== $em) j2_email($j, 'offer', $p);
+                if ($res === 'dropped') {
+                    try { if (function_exists('bc_customer_sync')) bc_customer_sync($code); } catch (Throwable $e) { w2_log('staffing update pending: ' . $code); }
+                    foreach (j2_to_offer($j) as $p) if ($p !== $em) j2_email($j, 'offer', $p);
+                }
                 $msg = flash('<b>Thanks, noted.</b> <span class="muted">承知しました。</span>');
             } elseif ($res === 'need_reason') { $msg = flash('Please choose a reason. 理由を選んでください。', true); $_GET['do'] = 'decline'; }
             elseif ($res === 'too_late') $msg = flash('You have already started this project. Message us instead. · 作業開始後は連絡でお知らせください。', true);

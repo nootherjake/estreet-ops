@@ -200,7 +200,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!j2_to_offer($j)) { j2_locked($j['code'], function (&$x) { $x['status'] = 'draft'; $x['offered_at'] = null; j2_note($x, 'Not sent: no partner fits'); return 'x'; }); go($back, 'Saved, but not sent: no partner fits this project (area, notice, day or price). See "Who gets this offer" on the project.'); }
             foreach (j2_to_offer($j) as $p) j2_email($j, 'offer', $p);
             $cm = '';
-            if (!empty($_POST['notify_customer']) && !c2_sent($j, 'booked')) { $r = c2_send($j['code'], 'booked'); $cm = $r === '' ? ' Booking confirmation emailed to the customer.' : " Customer not emailed: $r"; }
+            if (!empty($_POST['notify_customer']) && !c2_sent($j, 'booked')) { $r = c2_send($j['code'], 'booked', true); $cm = $r === '' ? ' Booking confirmation emailed to the customer.' : " Customer not emailed: $r"; }
             go($back, 'Sent to ' . implode(', ', array_map('p2_name', j2_to_offer($j))) . '.' . $cm);
         }
         if ($res === 'confirm') { j2_email($j, 'confirmed', $j['assigned']); go($back, 'Saved. ' . p2_name($j['assigned']) . ' was sent the project with its pay and terms.'); }
@@ -221,7 +221,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $j = j2_load($code);
         if ($r === 'skip') go($back, 'Nothing changed.');
         if ($r === 'dismiss') go($u, 'Removed from the list.');
-        if ($r === 'reopen') { if ($prev) j2_email($j, 'released', $prev, $note); foreach (j2_to_offer($j) as $p) if ($p !== $prev) j2_email($j, 'offer', $p); go($back, 'Re-offered to partners.'); }
+        if ($r === 'reopen') { try { if (function_exists('bc_customer_sync')) bc_customer_sync($code); } catch (Throwable $e) { w2_log('staffing update pending: ' . $code); } if ($prev) j2_email($j, 'released', $prev, $note); foreach (j2_to_offer($j) as $p) if ($p !== $prev) j2_email($j, 'offer', $p); go($back, 'Re-offered to partners.'); }
         if ($j0['status'] !== 'draft') { if ($r === 'cancel' && $prev) j2_email($j, 'cancelled', $prev, $note); elseif ($r !== 'cancel') j2_broadcast($j, $r === 'pause' ? 'paused' : 'resumed', $note); elseif (!$prev) foreach (j2_to_offer($j) as $p) j2_email($j, 'cancelled', $p, $note); }
         go($back, 'Done and sent.');
     }

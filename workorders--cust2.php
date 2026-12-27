@@ -1,7 +1,8 @@
 <?php
 /**
  * eStreet! work orders v2 — customer emails.
- *  1. booked:   booking confirmation (sent when you send the job to contractors, if ticked, or by button)
+ *  1. booked:   payment confirmation immediately for verified web bookings; legacy booking confirmation otherwise
+ *  1a. team_assigned / team_pending: separate factual staffing status for new online paid bookings
  *  2. reminder: the day before (sent by remind2.php from a daily cron job)
  *  3. report:   before/after photo report with a Google review request (only when you click "Send report to customer")
  *  4. review:   a short thank-you and Google review request, for jobs that never got a report (e.g. old jobs entered by hand)
@@ -72,11 +73,27 @@ function c2_pairs(array $j, int $n): array {
 }
 
 /** Send one of the customer emails. Returns '' on success or a reason it was not sent. */
-function c2_send(string $code, string $kind): string {
-    $j = j2_load($code); if (!$j) return 'Job not found.';
+function c2_send(string $code, string $kind, bool $once = false): string {
+    return j2_locked($code, function (&$j) use ($kind,$once) {
+        if (!is_array($j)) return 'Job not found.';
+        return c2_send_job($j,$kind,$once);
+    });
+}
+function c2_send_job(array &$j, string $kind, bool $once): string {
+    $isNew = function_exists('bc_is_new') && bc_is_new($j);
+    if ($once && $kind === 'booked' && c2_sent($j,'booked')) return '';
+    $assignmentKey = $isNew ? bc_assignment_key($j) : null;
+    if ($kind === 'team_assigned') {
+        if (!$isNew || $assignmentKey === null || empty($j['day']) || empty($j['time']) || empty($j['where'])) return 'Team is not confirmed.';
+        if (($j['booking_comm']['assignment_notified'] ?? null) === $assignmentKey) return '';
+    }
+    if ($kind === 'team_pending') {
+        if (!$isNew || !in_array($j['status'] ?? '', ['draft','open'],true) || !empty($j['assigned']) || empty($j['booking_comm']['assignment_notified'])) return 'No staffing update to send.';
+        if (($j['booking_comm']['pending_notified'] ?? null) === $j['booking_comm']['assignment_notified']) return '';
+    }
     $to = strtolower(trim((string)($j['cust_email'] ?? '')));
     if (!c2_email_ok($to)) return 'Add the customer’s email first.';
-    if (in_array($j['status'], ['cancelled', 'draft'], true) && $kind !== 'report' && !($kind === 'booked' && ($j['status'] ?? '') === 'draft' && (int)($j['amount_paid'] ?? 0) > 0)) return 'This job is not booked.';
+    if (in_array($j['status'], ['cancelled', 'draft'], true) && $kind !== 'report' && !($kind === 'booked' && ($j['status'] ?? '') === 'draft' && (int)($j['amount_paid'] ?? 0) > 0) && !($isNew && $kind === 'team_pending' && $j['status'] === 'draft')) return 'This job is not booked.';
     if ($kind === 'report' && !c2_report_ready($j)) return 'Approve the contractor’s photos first.';
     if ($kind === 'review' && !c2_review_ok($j)) return 'A review request can only go to a finished job.';
     if ($kind === 'review' && (c2_sent($j, 'review') || c2_sent($j, 'report'))) return 'This customer has already been asked for a review.';
@@ -85,6 +102,16 @@ function c2_send(string $code, string $kind): string {
     switch ($kind) {
         case 'booked':
             $subject = c2_subject($j, $when);
+            if ($isNew) {
+                $ref = $j['booking_comm']['ref']; $amount = yen((int)$j['amount_paid']);
+                $rows = [['&#128179;', 'Payment received: ' . $amount, 'お支払いを確認しました：' . $amount],
+                         ['&#128196;', 'Booking reference: ' . $ref, 'ご予約番号：' . $ref],
+                         ['&#128197;', 'We are arranging the on-site team. We will send a separate update when a delivery partner accepts your booking.', '訪問スタッフを手配しております。担当が確定次第、改めてご連絡いたします。'],
+                         ['&#9993;', 'If you need assistance or a change to your booking, reply to this email.', 'ご予約の変更やご相談は、本メールにご返信ください。']];
+                $html = m_page(c2_hero($j, 'Payment received · お支払い確認', 'Payment received', 'お支払いを確認しました') . m_callout('green', '&#10003;', 'Your payment has been received', 'お支払いが完了しました') . c2_where($j) . c2_scope($j) . m_sec('&#128196;','Booking reference and next steps','ご予約番号と今後のご案内',c2_rows($rows)) . m_end() . c2_foot($j), 'Payment received · ' . $ref);
+                $text = "Payment received / お支払い確認\n\nBooking reference: $ref / ご予約番号：$ref\n" . ($j['day'] ? 'Requested date / ご希望日: ' . day_en($j['day']) . ' ' . $j['time'] . "\n" : '') . "\n" . implode("\n",array_map(fn($r)=>$r[1]." / ".$r[2],$rows));
+                break;
+            }
             $paid = (int)($j['amount_paid'] ?? 0); $inv = (string)($j['invoice_number'] ?? '');
             $rows = [['&#128179;', 'Payment received' . ($paid ? ': ' . yen($paid) : '') . ($inv !== '' ? " (invoice $inv)" : '') . '. Your booking is confirmed.', 'お支払い' . ($paid ? '（' . yen($paid) . '）' : '') . 'を確認しました。ご予約が確定しました。'],
                      ];
@@ -94,6 +121,20 @@ function c2_send(string $code, string $kind): string {
             $rows[] = ['&#128276;', 'We will send you a reminder the day before.', '前日にリマインダーをお送りします。'];
             $html = m_page(c2_hero($j, 'Booking confirmed · ご予約確定', 'You’re all set', 'ご予約が確定しました') . m_callout('green', '&#10003;', 'Your booking is confirmed', 'ご予約が確定しました') . c2_where($j) . c2_scope($j) . m_sec('&#128161;', 'Good to know', 'ご案内', c2_rows($rows)) . m_end() . c2_foot($j), 'Booking confirmed · ' . $when);
             $text = "Your booking is confirmed / ご予約が確定しました\n\n" . ($j['day'] ? day_en($j['day']) . ' ' . $j['time'] : '') . "\n" . $j['where'] . "\n\n" . implode("\n", array_map(fn($r) => $r[1], $rows));
+            break;
+        case 'team_assigned':
+            $subject = 'Team assigned / 担当スタッフ確定 · ' . $j['booking_comm']['ref'];
+            $rows = [['&#9989;', 'A delivery partner has accepted your booking.', '担当スタッフが確定いたしました。'],
+                     ['&#128196;', 'Booking reference: ' . $j['booking_comm']['ref'], 'ご予約番号：' . $j['booking_comm']['ref']],
+                     ['&#9993;', 'For changes or questions, please reply to this email.', '変更・ご質問はこのメールにご返信ください。']];
+            $html = m_page(c2_hero($j,'Team assigned · 担当決定','Your cleaning team is confirmed','担当スタッフが確定しました') . c2_where($j) . m_sec('&#9989;','Your visit','ご訪問のご案内',c2_rows($rows)) . m_end() . c2_foot($j), 'Team assigned · ' . $when);
+            $text = "Your cleaning team is confirmed / 担当スタッフが確定しました\n\n" . day_en($j['day']) . ' ' . $j['time'] . "\n\n" . implode("\n",array_map(fn($r)=>$r[1]." / ".$r[2],$rows));
+            break;
+        case 'team_pending':
+            $subject = 'Staffing update / 手配状況のご案内 · ' . $j['booking_comm']['ref'];
+            $rows = [['&#9993;', 'We are arranging a replacement team for your booking. We will update you when the team accepts.', '代わりの担当スタッフを手配しております。確定次第改めてご連絡いたします。'], ['&#128196;', 'Booking reference: ' . $j['booking_comm']['ref'], 'ご予約番号：' . $j['booking_comm']['ref']]];
+            $html = m_page(c2_hero($j,'Staffing update · 手配状況','We are arranging your team','担当スタッフを手配中です') . m_sec('&#9993;','Staffing update','手配状況',c2_rows($rows),true) . m_end() . c2_foot($j),'Staffing update');
+            $text = implode("\n",array_map(fn($r)=>$r[1]." / ".$r[2],$rows));
             break;
         case 'reminder':
             $subject = c2_subject($j, $when);
@@ -136,7 +177,10 @@ function c2_send(string $code, string $kind): string {
     }
     if ($brand === 'eStreet!') $text .= "\n\nContact eStreet Support / サポートへ連絡: " . S2_PAGE;
     if (!c2_mail($to, $subject, $html, $text, $photos, $brand, w2_thread($j['code'], $to))) return 'The email could not be sent.';
-    j2_locked($code, function (&$j) use ($kind, $to) { $j['cust_mail'][$kind] = date('c'); j2_note($j, 'Customer emailed: ' . ['booked' => 'booking confirmation', 'reminder' => 'day-before reminder', 'report' => 'photo report', 'review' => 'review request'][$kind] . " ($to)"); });
+    $j['cust_mail'][$kind] = date('c');
+    if ($kind === 'team_assigned') $j['booking_comm']['assignment_notified'] = $assignmentKey;
+    if ($kind === 'team_pending') $j['booking_comm']['pending_notified'] = $j['booking_comm']['assignment_notified'];
+    j2_note($j, 'Customer emailed: ' . ['booked' => ($isNew ? 'payment receipt' : 'booking confirmation'), 'team_assigned'=>'partner assignment update', 'team_pending'=>'replacement staffing update', 'reminder' => 'day-before reminder', 'report' => 'photo report', 'review' => 'review request'][$kind] . ($isNew ? '' : " ($to)"));
     return '';
 }
 
@@ -168,6 +212,7 @@ function c2_remind_all(): array {
     $tomorrow = w2_now()->modify('+1 day')->format('Y-m-d'); $out = [];
     foreach (j2_list() as $j) {
         if ($j['day'] !== $tomorrow || !in_array($j['status'], ['open', 'assigned', 'in_progress'], true) || c2_sent($j, 'reminder') || !c2_email_ok((string)($j['cust_email'] ?? ''))) continue;
+        if (function_exists('bc_is_new') && bc_is_new($j) && empty($j['assigned'])) continue;
         $r = c2_send($j['code'], 'reminder'); $out[] = $j['code'] . ($r === '' ? ' sent' : " skipped: $r");
     }
     return $out;
