@@ -118,3 +118,20 @@ function co2_allow_login(string $email): bool {
         return t2_coordinator_active($d,$email);
     });
 }
+
+/** Resolve an opaque account key only among active coordinator accounts. */
+function co2_preview_account(array $d,$key):?string {
+    if (!is_string($key) || !preg_match('/^[a-f0-9]{64}$/D',$key)) return null;
+    foreach ($d['accounts'] as $email=>$a) if (hash_equals(hash('sha256',$email),$key) && t2_coordinator_active($d,$email)) return $email;
+    return null;
+}
+/** Render the same UI without mutation forms, outside links, or polling scripts. */
+function co2_preview_html(string $html,string $base):string {
+    $html=preg_replace('~<script\\b[^>]*>.*?</script\\s*>~is','',$html)??'';
+    $html=preg_replace('~<form\\b[^>]*>~i','<fieldset disabled aria-label="Read-only preview" style="border:0;padding:0;margin:0;min-width:0">',$html)??'';
+    $html=preg_replace('~</form\\s*>~i','</fieldset>',$html)??'';
+    return preg_replace_callback('~href="([^"]*)"~i',function($m)use($base){
+        if(str_starts_with($m[1],'/coordination/?'))return 'href="'.e($base).'&amp;'.substr($m[1],strlen('/coordination/?')).'"';
+        return 'aria-disabled="true" tabindex="-1"';
+    },$html)??'';
+}
