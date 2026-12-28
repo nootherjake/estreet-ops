@@ -136,6 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $email = t2_email($_POST['email'] ?? '');
         try {
             $r = match ($act) {
+                'task_dispatch_save' => t2_dispatch_save($_POST),
                 'task_account_create' => t2_add_account($email, t2_text($_POST['name'] ?? '', 120), t2_text($_POST['role'] ?? 'task', 20)),
                 'task_account_toggle' => t2_toggle_account($email, ($_POST['active'] ?? '') === '1'),
                 'task_admin_save' => t2_admin_save($_POST),

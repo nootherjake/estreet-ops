@@ -59,36 +59,112 @@ function bc_assignment_key(array $j): ?string {
     if (!bc_active($j) || !in_array($j['status'] ?? '', ['assigned','in_progress'],true) || empty($j['assigned']) || empty($j['accepted_at'])) return null;
     return hash('sha256',(string)$j['assigned'].'|'.(string)$j['accepted_at']);
 }
-function bc_escalation_due(array $j, int $now): bool {
-    if (!bc_active($j) || !in_array($j['status'] ?? '', ['draft','open'],true) || !empty($j['assigned'])) return false;
-    $paid = $j['booking_comm']['paid_at'];
-    // Do not activate pre-release jobs or email about old/expired projects.
-    // Missing date/time still warrants an alert (operations has to complete it).
-    if ($now - $paid < 900 || $now - $paid > 86400) return false;
-    $day = (string)($j['day'] ?? ''); $today = (new DateTimeImmutable('@'.$now))->setTimezone(new DateTimeZone('Asia/Tokyo'))->format('Y-m-d');
-    return $day === '' || $day >= $today;
+function bc_dispatch_policy():array {
+    if (!function_exists('t2_dispatch_settings') || !function_exists('t2_read')) return ['operator'=>'','enabled_at'=>0,'auto_offer'=>false];
+    try{return t2_dispatch_settings(t2_read());}catch(Throwable $e){return ['operator'=>'','enabled_at'=>0,'auto_offer'=>false];}
+}
+function bc_express_new(array $j,array $cfg):bool {
+    return bc_is_new($j)&&str_starts_with($j['booking_comm']['plan'],'Express ')&&!empty($cfg['operator'])
+        &&($cfg['enabled_at']??0)>0&&$j['booking_comm']['paid_at'] >= $cfg['enabled_at'];
+}
+function bc_requested_future(array $j,int $now):bool {
+    $w=trim((string)($j['day']??'').' '.(string)($j['time']??''));
+    $dt=DateTimeImmutable::createFromFormat('!Y-m-d H:i',$w,new DateTimeZone('Asia/Tokyo'));
+    return $dt!==false&&$dt->format('Y-m-d H:i')===$w&&$dt->getTimestamp()>$now&&!empty(trim((string)($j['where']??'')));
+}
+/** Offers only the single explicitly enabled, previously priced package and qualified partners with a saved calendar.
+ * Keep all other drafts untouched. Partner must independently accept exact schedule; never infer acceptance.
+ */
+function bc_auto_offer(string $code,int $now,array $cfg):bool {
+    if (empty($cfg['auto_offer'])) return false;
+    return j2_locked($code,function(&$j)use($code,$now,$cfg){
+        if(!is_array($j)||!bc_express_new($j,$cfg)||($j['status']??'')!=='draft'||!empty($j['assigned'])) return false;
+        $paid=$j['booking_comm']['paid_at'];$age=$now-$paid;
+        if($age<0||$age>=300||!bc_requested_future($j,$now)||!empty($j['booking_comm']['auto_offered']))return false;
+        if($j['booking_comm']['plan']!=='Express 1R1K'||$j['booking_comm']['amount']!==23650||(int)$j['amount_paid']!==23650)return false;
+        if(($j['pay']??null)!==null&&(int)$j['pay']!==11000)return false;
+        if(($j['travel']['mode']??'none')!=='none'||!empty($j['crew'])||!empty($j['expenses'])||!empty($j['adjust']))return false;
+        if(bc_proof_read($j['booking_comm']['ref'],['plan'=>$j['booking_comm']['plan'],'total'=>$j['booking_comm']['amount']])===null)return false;
+        if(!function_exists('av_state')||!function_exists('av_slot_of')||!function_exists('j2_to_offer'))return false;
+        $candidate=$j;$candidate['pay']=11000;$candidate['travel']=['mode'=>'none','amount'=>0];
+        $candidate['status']='open';$candidate['offered_at']=date('c',$now);
+        $targets=array_values(array_filter(j2_to_offer($candidate),function($em)use($candidate){
+            $p=p2_get($em);if(!$p||empty($p['profile'])||empty($p['active']))return false;
+            if(!filter_var(p2_mail_alias($em),FILTER_VALIDATE_EMAIL))return false;
+            $slots=av_state($em,$candidate['day']);
+            return is_array($slots)&&in_array(av_slot_of($candidate['time']),$slots,true);
+        }));
+        if(!$targets)return false;
+        $sent=false;
+        // Store successful offers using the existing offer registry. Partner acceptance uses the same job lock.
+        foreach($targets as $em){
+            if(in_array(strtolower($em),j2_offered($code),true)){ $sent=true;continue; }
+            if(j2_email($candidate,'offer',$em))$sent=true;
+        }
+        if(!$sent)return false;
+        $j=$candidate;$j['booking_comm']['auto_offered']=$now;
+        j2_note($j,'Express automatic offer: approved fixed partner pay, calendar-qualified recipients.');
+        return true;
+    })===true;
+}
+function bc_escalation_due(array $j,int $now,?array $cfg=null):bool {
+    if (!bc_active($j)||!in_array($j['status']??'',['draft','open'],true)||!empty($j['assigned']))return false;
+    $cfg=$cfg??bc_dispatch_policy();
+    $age=$now-$j['booking_comm']['paid_at'];
+    // If nothing has been offered, hand to operations by five minutes; otherwise allow ten minutes for acceptance.
+    $minutes=bc_express_new($j,$cfg)?(($j['status']==='draft'||empty($j['offered_at']))?5:10):15;
+    if($age<$minutes*60||$age>86400)return false;
+    $today=(new DateTimeImmutable('@'.$now))->setTimezone(new DateTimeZone('Asia/Tokyo'))->format('Y-m-d');
+    $day=(string)($j['day']??'');return $day===''||$day>=$today;
+}
+/** Deterministic, one private task per booking. Never assigns to inactive/disabled accounts. */
+function bc_create_dispatch_task(array $j,array $cfg,int $now):?string {
+    if(!bc_express_new($j,$cfg)||!function_exists('t2_mutate'))return null;
+    $em=$cfg['operator'];$ref=$j['booking_comm']['ref'];$code=$j['code'];
+    $id=substr(hash('sha256','express-dispatch|'.$ref),0,32);
+    $today=(new DateTimeImmutable('@'.$now))->setTimezone(new DateTimeZone('Asia/Tokyo'))->format('Y-m-d');
+    return t2_mutate(function(&$d)use($em,$ref,$code,$id,$today){
+        if(!t2_coordinator_active($d,$em))return null;
+        if(isset($d['tasks'][$id]))return $id;
+        $d['tasks'][$id]=['id'=>$id,'title'=>'URGENT · Express dispatch · '.$code,
+          'details'=>"Please prioritise immediately. Booking ".$ref." / ".$code.". Open the project in the coordinator portal.\n1. Check live assignment and requested arrival time; call suitable partners and confirm availability. Do not promise dispatch until a partner accepts the agreed time.\n2. Call the customer through approved eStreet channels with a status update and earliest confirmed option. If the requested time cannot be met, offer an alternative/reschedule; escalate payment/refund or fee decisions to Jake.\n3. Log both contact outcomes, confirmed ETA, next action and actual time. Escalate to Jake immediately if unable to reach anyone.",
+          'assignee'=>$em,'due'=>$today,'priority'=>'urgent','status'=>'todo','result'=>'','rev'=>1,'created_at'=>date('c'),'updated_at'=>date('c')];
+        return $id;
+    });
 }
 /** Serialize each attempt with partner acceptance/cancellation. Successful recipients are recorded once. */
-function bc_escalate(string $code, int $now): bool {
-    return j2_locked($code, function (&$j) use ($code,$now) {
-        if (!is_array($j) || !bc_escalation_due($j,$now)) return false;
-        $to = array_values(array_unique(array_filter((array)(wo_cfg()['notify'] ?? []),'is_string')));
-        $subject = 'URGENT: paid booking unassigned after 15 minutes · ' . $code;
-        $link = w2_cfg()['admin_url'] . '?admin&job=' . rawurlencode($code);
-        $body = "Booking reference: " . $j['booking_comm']['ref'] . "\nNo partner has accepted this paid booking. Review now: " . $link;
-        $sent = false;
-        foreach ($to as $recipient) {
-            if (!filter_var($recipient,FILTER_VALIDATE_EMAIL)) continue;
-            $key = hash('sha256',strtolower($recipient));
-            if (!empty($j['booking_comm']['ops_notified'][$key])) continue;
-            if (w2_mail($recipient, $subject, m_simple($subject,nl2br(e($body)),$subject),$body,[], '', 'eStreet! Ops')) {
-                $j['booking_comm']['ops_notified'][$key] = $now;
-                $sent = true;
+function bc_escalate(string $code,int $now,?array $cfg=null):bool {
+    $cfg=$cfg??bc_dispatch_policy();
+    return j2_locked($code,function(&$j)use($code,$now,$cfg){
+        if(!is_array($j)||!bc_escalation_due($j,$now,$cfg))return false;
+        $express=bc_express_new($j,$cfg);
+        $to=array_values(array_unique(array_filter((array)(wo_cfg()['notify']??[]),'is_string')));
+        $taskId=null;
+        if($express){
+            $taskId=bc_create_dispatch_task($j,$cfg,$now);
+            if($taskId!==null){
+                $to[]=$cfg['operator'];$j['booking_comm']['dispatch_task']=$taskId;
             }
         }
-        if ($sent) j2_note($j,'15-minute paid booking escalation sent to operations.');
+        $to=array_values(array_unique($to));
+        $min=$express?(($j['status']==='draft'||empty($j['offered_at']))?5:10):15;
+        $subject='URGENT: paid booking unassigned after '.$min.' minutes · '.$code;
+        $link=w2_cfg()['admin_url'].'?admin&job='.rawurlencode($code);
+        $body="Booking reference: ".$j['booking_comm']['ref']."\nNo partner has accepted this paid booking. Review now: ".$link;
+        $sent=false;
+        foreach($to as $recipient){
+            if(!filter_var($recipient,FILTER_VALIDATE_EMAIL))continue;
+            $key=hash('sha256',strtolower($recipient));
+            if(!empty($j['booking_comm']['ops_notified'][$key]))continue;
+            // Coordinator gets only their authenticated task page, never admin links or contact data in mail.
+            $msg=$express&&$taskId!==null&&$recipient===$cfg['operator']?"Please prioritise the express dispatch task for ".$code.". Open your assignment: https://estreet.jp/coordination/?tab=tasks&scope=today&task=".$taskId:$body;
+            if(w2_mail($recipient,$subject,m_simple($subject,nl2br(e($msg)),$subject),$msg,[],'','eStreet! Ops')){
+                $j['booking_comm']['ops_notified'][$key]=$now;$sent=true;
+            }
+        }
+        if($sent)j2_note($j,$min.'-minute paid booking escalation sent to operations.');
         return $sent;
-    }) === true;
+    })===true;
 }
 /** Called outside any job lock. The mail implementation locks the actual current job. */
 function bc_customer_sync(string $code): void {
@@ -106,9 +182,15 @@ function bc_tick(?int $now = null): int {
         try {
             if (bc_proof_read($j['booking_comm']['ref'], ['plan'=>$j['booking_comm']['plan'],'total'=>$j['booking_comm']['amount']]) === null) bc_proof_write($j['booking_comm']);
             bc_customer_sync($j['code']);
-            if (bc_escalation_due($j,$now)) {
-                $missing = array_filter((array)(wo_cfg()['notify'] ?? []), fn($em)=>is_string($em) && filter_var($em,FILTER_VALIDATE_EMAIL) && empty($j['booking_comm']['ops_notified'][hash('sha256',strtolower($em))]));
-                if ($missing && bc_escalate($j['code'],$now)) ++$n;
+            $cfg=bc_dispatch_policy();
+            if(bc_express_new($j,$cfg))bc_auto_offer($j['code'],$now,$cfg);
+            $current=j2_load($j['code']);
+            if($current&&bc_escalation_due($current,$now,$cfg)){
+                $recipients=(array)(wo_cfg()['notify']??[]);
+                $express=bc_express_new($current,$cfg);
+                if($express)$recipients[]=$cfg['operator'];
+                $missing=array_filter($recipients,fn($em)=>is_string($em)&&filter_var($em,FILTER_VALIDATE_EMAIL)&&empty($current['booking_comm']['ops_notified'][hash('sha256',strtolower($em))]));
+                if(($missing||($express&&empty($current['booking_comm']['dispatch_task'])))&&bc_escalate($j['code'],$now,$cfg))++$n;
             }
         } catch (Throwable $e) { w2_log('booking communication retry failed: ' . $j['code']); }
     }

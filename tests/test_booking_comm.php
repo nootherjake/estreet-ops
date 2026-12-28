@@ -37,6 +37,16 @@ function m_list(array $a):string{return json_encode($a);}
 function m_simple(string $a,string $b,string $c):string{return $a.' '.$b.' '.$c;}
 function messages():array{global $base;$r=[];foreach(glob($base.'/outbox/*')?:[] as $p)$r[]=file_get_contents($p);return $r;}
 function clearMessages():void{global $base;foreach(glob($base.'/outbox/*')?:[] as $p)unlink($p);}
+function p2_by_login(string $em):?string{return null;}
+function p2_all():array{return [];}
+function p2_get(string $em):?array{return ['active'=>true,'profile'=>['verified'=>true]];}
+function p2_mail_alias(string $em):string{return $em;}
+function av_state(string $em,string $day):?array{return $em==='qualified@example.invalid'?['am']:null;}
+function av_slot_of(string $time):string{return 'am';}
+function j2_to_offer(array $j):array{return ['qualified@example.invalid','unknown@example.invalid'];}
+function j2_offered(string $code):array{return $GLOBALS['fixture_offers'][$code]??[];}
+function j2_email(array $j,string $kind,string $to,string $note=''):bool{$GLOBALS['fixture_offers'][$j['code']][]=$to;return true;}
+require __DIR__.'/../workorders--tasks2.php';
 require __DIR__.'/../workorders--bookcomm2.php';
 require __DIR__.'/../workorders--cust2.php';
 $now=time();
@@ -78,4 +88,27 @@ $jobs[$code]=$j;$jobs[$code]['day']='';$jobs[$code]['time']='';$jobs[$code]['whe
 $jobs[$code]['status']='assigned';$jobs[$code]['assigned']='partner@example.invalid';$jobs[$code]['accepted_at']='2026-12-27T14:00:00+09:00';bc_customer_sync($code);ck(count(messages())===1,'staffing notice withheld with incomplete schedule');
 clearMessages();$jobs[$code]=$j;$jobs[$code]['cust_email']='not-email';bc_tick($now+900);ck(count(messages())===0&&count($ops)===2,'invalid customer email cannot prevent operations escalation');
 clearMessages();$ops=[];$jobs[$code]=$j;bc_tick($now+86401);ck(count(messages())===0&&count($ops)===0,'stale new marker not retried after 24h');
+// Express settings are explicit and apply only to newly paid bookings.
+$jobs=[];$ops=[];clearMessages();
+ck(t2_add_account('coordinator@example.invalid','Coordinator','coordinator')!=='','fixture coordinator account');
+ck(t2_dispatch_save(['operator'=>'nobody@example.invalid','auto_offer'=>'1'])==='Select an active coordinator.','invalid escalation owner fails closed');
+ck(t2_dispatch_save(['operator'=>'coordinator@example.invalid','auto_offer'=>'1'])==='Express dispatch settings saved.','explicit dispatch settings');
+$cfg=bc_dispatch_policy();$now2=time()+2;
+$express=$j;$express['code']='ES-EXPRESS-CL';$express['day']=date('Y-m-d',$now2+86400);$express['time']='11:00';$express['booking_comm']['ref']='BK-261228-DEF123';$express['booking_comm']['paid_at']=$now2;$express['booking_comm']['invoice']='in_FixtureExpress123';$express['travel']=['mode'=>'none','amount'=>0];
+$jobs[$express['code']]=$express;
+ck(bc_proof_write($express['booking_comm']),'new synthetic paid proof');
+ck(bc_auto_offer($express['code'],$now2+60,$cfg),'automatic offer for known package');
+$sent=$jobs[$express['code']];
+ck($sent['pay']===11000&&$sent['status']==='open'&&j2_offered($express['code'])===['qualified@example.invalid'],'only qualified available partner offered inclusive preset');
+ck(!bc_auto_offer($express['code'],$now2+120,$cfg)&&count(j2_offered($express['code']))===1,'no duplicate offers');
+ck(!bc_escalation_due($sent,$now2+599,$cfg)&&bc_escalation_due($sent,$now2+600,$cfg),'ten-minute acceptance deadline');
+ck(bc_escalate($express['code'],$now2+600,$cfg),'escalation notified');
+$taskId=$jobs[$express['code']]['booking_comm']['dispatch_task'];
+$task=t2_read()['tasks'][$taskId];ck($task['assignee']==='coordinator@example.invalid'&&$task['priority']==='urgent','one urgent coordinator task');
+ck(count($ops)===3&&str_contains($ops[2][2],'scope=today&task=')&&!str_contains($ops[2][2],'/admin/'),'coordinator receives scoped portal link');
+ck(!bc_escalate($express['code'],$now2+601,$cfg)&&count(t2_read()['tasks'])===1&&count($ops)===3,'task and notifications idempotent');
+$draft=$express;$draft['code']='ES-UNPRICED-CL';$draft['booking_comm']['ref']='BK-261228-ABC999';$draft['booking_comm']['plan']='Express 2LDK';$draft['booking_comm']['amount']=41800;$draft['amount_paid']=41800;$jobs[$draft['code']]=$draft;
+ck(!bc_auto_offer($draft['code'],$now2+60,$cfg)&&$jobs[$draft['code']]['pay']===null,'unapproved plan not auto-offered');
+ck(!bc_escalation_due($draft,$now2+299,$cfg)&&bc_escalation_due($draft,$now2+300,$cfg),'no offer escalates at five minutes');
+$old=$express;$old['booking_comm']['paid_at']=$cfg['enabled_at']-1;ck(!bc_express_new($old,$cfg),'existing bookings excluded from new workflow');
 echo "TOTAL $n verified assertions\n";
