@@ -66,6 +66,23 @@ try {
     check(!co2_project_note_save('coordinator@example.invalid',['job'=>'OTHER-ENTITY-DO-NOT-SHOW','note'=>'Blocked'],$b),'other entity cannot note');
     check(str_contains(co2_project_notes(t2_read(),'DEMO-01'),'Coordination note'),'owner can view note');
     check(!str_contains(co2_projects_page($rows,'active','2026-12-28'),'DEMO-03'),'active filter');
+    // Pagination is applied after filtering and ordering, never to raw or unauthorized jobs.
+    $many=[];
+    for($i=35;$i>=1;$i--){
+        $row=$rows[0]; $row['code']=sprintf('PAGE-%02d',$i);
+        $row['day']=sprintf('2027-01-%02d',intdiv($i-1,2)+1);
+        $row['time']=($i%2===1?'09:00':'12:00'); $row['unassigned']=$i%3===0;
+        $row['active']=$i<=32; $many[]=$row;
+    }
+    $pg1=co2_projects_page($many,'all','2027-01-01','',[],1);
+    $pg2=co2_projects_page($many,'all','2027-01-01','',[],2);
+    $pg3=co2_projects_page($many,'all','2027-01-01','',[],99);
+    check(substr_count($pg1,'co2-project-card')===16&&substr_count($pg2,'co2-project-card')===16&&substr_count($pg3,'co2-project-card')===3,'16 projects per page, final page clamped');
+    check(strpos($pg1,'PAGE-01')<strpos($pg1,'PAGE-16')&&!str_contains($pg1,'PAGE-17'),'ascending scheduled date and time');
+    check(str_contains($pg2,'PAGE-17')&&str_contains($pg2,'PAGE-32')&&!str_contains($pg2,'PAGE-16'),'second page disjoint');
+    check(str_contains($pg1,'filter=all&amp;page=2#projects-grid')&&str_contains($pg3,'filter=all&amp;page=2#projects-grid'),'next and previous preserve filter');
+    check(substr_count(co2_projects_page($many,'active','2027-01-01','',[],3),'co2-project-card')===16,'active filter before clamping');
+    check(substr_count(co2_projects_page($many,'today','2027-01-01','',[],1),'co2-project-card')===2,'today filter preserved');
     $cu='coordinator@example.invalid'; $tu='task@example.invalid'; $url='/coordination/?tab=tasks';
     check(t2_admin_save(['title'=>'First task','details'=>'Private instructions A','due'=>'2027-01-05','priority'=>'normal','assignee'=>$cu])==='Task assigned.','first task created');
     check(t2_admin_save(['title'=>'Urgent task','details'=>'Private instructions B','due'=>'2027-01-05','priority'=>'urgent','assignee'=>$cu])==='Task assigned.','urgent task created');
