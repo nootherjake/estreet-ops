@@ -261,7 +261,7 @@
       busy = false; sendBtn.disabled = false; msgsEl.scrollTop = msgsEl.scrollHeight; ta.focus();
     };
     x.onerror = x.ontimeout = function () { fail(T.err); };
-    x.send(JSON.stringify({ lang: ja ? 'ja' : 'en', sid: sid, messages: hist }));
+    x.send(JSON.stringify({ lang: ja ? 'ja' : 'en', sid: sid, messages: hist, supports_handoff: true }));
   }
   $('#ecc-f').onsubmit = function (e) { e.preventDefault(); var v = ta.value; ta.value = ''; ta.style.height = 'auto'; send(v); };
   ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#ecc-f').requestSubmit(); } });
