@@ -4,6 +4,8 @@ declare(strict_types=1);
 require dirname(__DIR__, 2) . '/workorders/lib2.php';
 require_once dirname(__DIR__, 2) . '/workorders/tasks2.php';
 require_once dirname(__DIR__, 2) . '/workorders/coordination2.php';
+require_once dirname(__DIR__, 2) . '/workorders/chatbridge2.php';
+require_once dirname(__DIR__, 2) . '/workorders/chatbridgeui2.php';
 header('X-Robots-Tag: noindex, nofollow');
 header('Referrer-Policy: no-referrer');
 header('X-Frame-Options: DENY');
@@ -22,7 +24,7 @@ function co2_frame(string $body, ?string $em = null, string $csrf = '', string $
     if ($em !== null) $bar .= '<form method="post" action="/coordination/" style="margin:0"><input type="hidden" name="act" value="logout"><input type="hidden" name="csrf" value="' . e($csrf) . '"><button class="b">Sign out</button></form>';
     $bar .= '</div></header>';
     $nav = '';
-    if ($em !== null) foreach (['projects'=>'Projects', 'tasks'=>'My tasks', 'support'=>'Support'] as $k=>$title) $nav .= '<a class="b' . ($tab === $k ? ' k' : '') . '" href="/coordination/?tab=' . $k . '"' . ($tab === $k ? ' aria-current="page"' : '') . '>' . e($title) . '</a> ';
+    if ($em !== null) foreach (['projects'=>'Projects', 'tasks'=>'My tasks', 'conversations'=>'Conversations', 'support'=>'Support'] as $k=>$title) $nav .= '<a class="b' . ($tab === $k ? ' k' : '') . '" href="/coordination/?tab=' . $k . '"' . ($tab === $k ? ' aria-current="page"' : '') . '>' . e($title) . '</a> ';
     echo ui_head('eStreet! Coordinator Portal') . '<body>' . $bar . '<main class="wrap fade-in">' . ($nav === '' ? '' : '<nav aria-label="Coordinator navigation" style="display:flex;gap:8px;flex-wrap:wrap;margin:16px 0">' . $nav . '</nav>') . $body . '</main></body></html>'; exit;
 }
 function co2_login_message(string $note = ''): never {
@@ -51,12 +53,36 @@ try {
         co2_login_message();
     }
     $csrf = t2_csrf($token); $note = '';
+    if (($_SERVER['REQUEST_METHOD']??'GET')==='GET' && ($_GET['tab']??'')==='conversations' && ($_GET['poll']??'')==='1') {
+        header('Content-Type: application/json; charset=utf-8');
+        $id=t2_text($_GET['conversation']??'',32);$d=hc2_valid_id($id)?hc2_read($id):null;
+        if(!$d){http_response_code(404);echo '{"ok":false}';exit;}
+        $messages=array_map(fn($m)=>['role'=>$m['role']==='visitor'?'Customer':($m['role']==='human'?'eStreet team':'AI assistant'),'text'=>$m['text'],'time'=>date('m/d H:i',(int)$m['at']),'email_state'=>$m['email_state']??''], $d['messages']);
+        echo json_encode(['ok'=>true,'messages'=>$messages],JSON_UNESCAPED_UNICODE);exit;
+    }
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if (!co2_origin_ok() || !hash_equals($csrf,t2_text($_POST['csrf'] ?? '',64))) { http_response_code(403); exit('Invalid request.'); }
         $act = $_POST['act'] ?? '';
         if ($act === 'logout') { t2_revoke($token); t2_cookie('',time()-3600); co2_redirect(); }
         if ($act === 'task_update') {
             $note = t2_worker_save($em,true,$_POST) ? 'Task updated.' : 'Unable to update this task. Please reload.';
+        } elseif (in_array($act,['chat_claim','chat_reply','chat_close'],true)) {
+            $id=t2_text($_POST['conversation']??'',32);
+            if(!hc2_valid_id($id)||!t2_coordinator_active(t2_read(),$em)){http_response_code(403);exit('Invalid request.');}
+            if($act==='chat_claim')$note=hc2_claim($id,$em)?'You are now handling this conversation.':'Unable to claim this conversation.';
+            elseif($act==='chat_close')$note=hc2_close($id,$em)?'Conversation closed.':'Unable to close this conversation.';
+            else{
+                $result=hc2_reply($id,$em,t2_text($_POST['key']??'',32),t2_text($_POST['text']??'',2000),($_POST['email_fallback']??'')==='1');
+                if($result===null)$note='Unable to send reply.';
+                elseif($result['duplicate'])$note='Reply already saved.';
+                else{
+                    $note='Reply saved for the visitor.';
+                    if($result['email']){
+                        $ok=hc2_send_email_copy($result['to'],$result['reference'],$result['text']);
+                        hc2_email_state($id,$em,$result['seq'],$ok);$note.=$ok?' Email copy accepted by mail system.':' Email copy failed; check the address before retrying.';
+                    }elseif(($_POST['email_fallback']??'')==='1')$note.=' Email not sent: visitor recently active or address invalid.';
+                }
+            }
         } elseif ($act === 'project_note') {
             $note = co2_project_note_save($em,$_POST,w2_cfg()['businesses']??[]) ? 'Coordination note saved.' : 'Unable to record note.';
         } elseif ($act === 'support_duty' && s2_is_operator($em)) {
@@ -64,9 +90,10 @@ try {
         } else { http_response_code(403); exit('Invalid request.'); }
     }
     $tab = $_GET['tab'] ?? 'projects';
-    if (!is_string($tab) || !in_array($tab,['projects','tasks','support'],true)) $tab='projects';
+    if (!is_string($tab) || !in_array($tab,['projects','tasks','support','conversations'],true)) $tab='projects';
     $body = $note === '' ? '' : '<p class="callout">' . e($note) . '</p>';
     if ($tab === 'tasks') $body .= t2_worker_page($em,true,$csrf,CO2_URL.'?tab=tasks');
+    elseif ($tab === 'conversations') $body .= hc2_inbox_page($em,$csrf,t2_text($_GET['conversation']??'',32));
     elseif ($tab === 'support') $body .= '<section class="hero"><h1>Customer support</h1><p>Use the approved eStreet channels to coordinate requests. Do not promise availability until an assigned partner confirms.</p></section>' . s2_operator_card($em,CO2_URL.'?tab=support',$csrf);
     else {
         $filter = $_GET['filter'] ?? 'active';
