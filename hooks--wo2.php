@@ -97,6 +97,21 @@ function csrf3(): string { if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin
 function hid(array $kv): string { $h = '<input type="hidden" name="csrf" value="' . csrf3() . '">'; foreach ($kv as $k => $v) $h .= '<input type="hidden" name="' . e($k) . '" value="' . e($v) . '">'; return $h; }
 function go(string $to, string $flash): never { $_SESSION['flash'] = $flash; header('Location: ' . $to); exit; }
 
+/* ---------- owner/admin read-only view as coordinator ---------- */
+if (isset($_GET['view_as'])) {
+    header('Cache-Control: no-store, private');
+    if (($_SERVER['REQUEST_METHOD']??'GET') !== 'GET') {http_response_code(405);exit('Coordinator preview is read-only.');}
+    try {
+        $d=t2_read();
+        $email=co2_preview_account($d,$_GET['view_as']);
+        if ($email===null) {http_response_code(404);exit('Coordinator unavailable.');}
+        $co2AdminPreview=['email'=>$email,'name'=>$d['accounts'][$email]['name']??'Coordinator',
+          'base'=>$u.'&view_as='.hash('sha256',$email),'exit'=>$u.'&tab=tasks'];
+        require dirname(__DIR__).'/coordination/index.php';
+        exit;
+    } catch (Throwable $err) {http_response_code(503);exit('Coordinator preview temporarily unavailable.');}
+}
+
 /* ---------- images for admin ---------- */
 if (isset($_GET['img'], $_GET['job'])) img_send(j2_dir((string)$_GET['job']) . '/' . basename((string)$_GET['img']));
 if (isset($_GET['eximg']) && function_exists('ex_all')) { $x = ex_all()[(string)$_GET['eximg']] ?? null; if ($x && $x['receipt'] !== '') img_send(ex_dir() . '/' . basename($x['receipt'])); http_response_code(404); exit; }
