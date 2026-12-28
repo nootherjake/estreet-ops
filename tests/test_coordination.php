@@ -96,7 +96,24 @@ try {
     $unauthorized=t2_worker_page($cu,true,'fixture-csrf',$url,false,true,$byTitle['Other user task']);
     check(str_contains($unauthorized,'This task is unavailable')&&!str_contains($unauthorized,'DO NOT EXPOSE'),'unauthorized task id cannot bypass assignment');
     check(str_contains(t2_worker_page($cu,true,'fixture-csrf',$url),'Private instructions A'),'legacy view preserved');
+    // Admin preview resolves only active coordinator identities and keeps navigation in admin.
+    $key=hash('sha256',$cu); $base='/admin/?admin&view_as='.$key;
+    check(co2_preview_account(t2_read(),$key)===$cu,'active coordinator preview key');
+    check(co2_preview_account(t2_read(),hash('sha256',$tu))===null,'task-only identity denied for preview');
+    check(co2_preview_account(t2_read(),hash('sha256','partner@example.invalid'))===null,'delivery partner denied');
+    check(co2_preview_account(t2_read(),['bad'])===null,'malformed preview key denied');
+    $before=file_get_contents(w2_data('internal-tasks.json'));
+    $preview=co2_preview_html($detail,$base);
+    check(str_contains($preview,'Private instructions B')&&!str_contains($preview,'DO NOT EXPOSE'),'same role-scoped detail');
+    check(str_contains($preview,'view_as='.$key.'&amp;tab=tasks'),'back stays in admin preview');
+    check(str_contains($preview,'<fieldset disabled')&&!str_contains($preview,'<form'),'mutation form disabled');
+    $pview=co2_preview_html($pg1,$base);
+    check(str_contains($pview,'view_as='.$key.'&amp;tab=projects&amp;filter=all&amp;page=2#projects-grid'),'pagination preserves preview context');
+    $links=co2_preview_html('<a href="tel:123">Call</a><a href="https://manager.line.biz/">LINE</a><script>poll()</script>',$base);
+    check(!str_contains($links,'href=')&&!str_contains($links,'<script')&&substr_count($links,'aria-disabled="true"')===2,'outside actions and polling disabled');
+    check(file_get_contents(w2_data('internal-tasks.json'))===$before,'preview does not change any coordinator records or tokens');
     t2_toggle_account('coordinator@example.invalid',false);
+    check(co2_preview_account(t2_read(),$key)===null,'disabled coordinator cannot be previewed');
     check(t2_session_identity($session)===null,'disabled session revoked');
     check(!t2_coordinator_active(t2_read(),'coordinator@example.invalid'),'disabled role denied');
     echo 'Passed '.$count." assertions\n";

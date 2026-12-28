@@ -1,7 +1,7 @@
 <?php
 /** eStreet independent operations coordination portal. Access is explicitly granted per account. */
 declare(strict_types=1);
-require dirname(__DIR__, 2) . '/workorders/lib2.php';
+require_once dirname(__DIR__, 2) . '/workorders/lib2.php';
 require_once dirname(__DIR__, 2) . '/workorders/tasks2.php';
 require_once dirname(__DIR__, 2) . '/workorders/coordination2.php';
 require_once dirname(__DIR__, 2) . '/workorders/chatbridge2.php';
@@ -20,12 +20,17 @@ function co2_origin_ok(): bool {
     $ref = (string)($_SERVER['HTTP_REFERER'] ?? '');
     return parse_url($ref, PHP_URL_SCHEME) === 'https' && parse_url($ref, PHP_URL_HOST) === 'estreet.jp';
 }
-function co2_frame(string $body, ?string $em = null, string $csrf = '', string $tab = ''): never {
+function co2_frame(string $body, ?string $em = null, string $csrf = '', string $tab = '', ?array $preview = null): never {
     $bar = '<header class="appbar"><div class="in">' . ui_brand('Coordinator') . '<span class="sp"></span>';
-    if ($em !== null) $bar .= '<form method="post" action="/coordination/" style="margin:0"><input type="hidden" name="act" value="logout"><input type="hidden" name="csrf" value="' . e($csrf) . '"><button class="b">Sign out</button></form>';
+    if ($preview !== null) $bar .= '<a class="b" href="' . e($preview['exit']) . '">Exit preview</a>';
+    elseif ($em !== null) $bar .= '<form method="post" action="/coordination/" style="margin:0"><input type="hidden" name="act" value="logout"><input type="hidden" name="csrf" value="' . e($csrf) . '"><button class="b">Sign out</button></form>';
     $bar .= '</div></header>';
     $nav = '';
     if ($em !== null) foreach (['projects'=>'Projects', 'tasks'=>'My tasks', 'conversations'=>'Conversations', 'support'=>'Support'] as $k=>$title) $nav .= '<a class="b' . ($tab === $k ? ' k' : '') . '" href="/coordination/?tab=' . $k . '"' . ($tab === $k ? ' aria-current="page"' : '') . '>' . e($title) . '</a> ';
+    if ($preview !== null) {
+        $nav = co2_preview_html($nav,$preview['base']);
+        $body = '<p class="callout" role="status" style="background:#FEF3C7;color:#92400E;padding:12px;border-radius:12px"><b>Viewing as '.e($preview['name']).'</b> · Read-only admin preview. No updates, messages or calls can be made here.</p>' . co2_preview_html($body,$preview['base']);
+    }
     $css = $tab === 'projects' ? <<<'CSS'
 .co2-projects-wrap{max-width:1440px}
 .co2-project-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start}
@@ -48,6 +53,34 @@ function co2_login_message(string $note = ''): never {
     co2_frame('<section class="hero"><div class="eyebrow">Independent service coordination</div><h1>Coordinator Portal</h1><div class="sub">Projects, assigned partners, tasks and customer support.</div></section>'
       . ($note === '' ? '' : '<p class="callout">' . e($note) . '</p>')
       . ui_card('mail','Sign in','Secure email link · パスワード不要','<form method="post" action="/coordination/"><input type="hidden" name="act" value="login"><label>Registered email<input type="email" name="email" required maxlength="254" autocomplete="email"></label><button class="k" type="submit">Email me a sign-in link</button></form>'));
+}
+function co2_render(string $em,string $csrf,string $note='',?array $preview=null): never {
+    $tab = $_GET['tab'] ?? 'projects';
+    if (!is_string($tab) || !in_array($tab,['projects','tasks','support','conversations'],true)) $tab='projects';
+    $body = $note === '' ? '' : '<p class="callout">' . e($note) . '</p>';
+    if ($tab === 'tasks') $body .= t2_worker_page($em,true,$csrf,CO2_URL.'?tab=tasks',false,true,t2_text($_GET['task']??'',32));
+    elseif ($tab === 'conversations') $body .= hc2_inbox_page($em,$csrf,t2_text($_GET['conversation']??'',32));
+    elseif ($tab === 'support') $body .= '<section class="hero"><h1>Customer support</h1><p>Use the approved eStreet channels to coordinate requests. Do not promise availability until an assigned partner confirms.</p></section>' . s2_operator_card($em,CO2_URL.'?tab=support',$csrf);
+    else {
+        $filter = $_GET['filter'] ?? 'active';
+        if (!is_string($filter) || !in_array($filter,['active','today','all'],true)) $filter='active';
+        $requestedPage=filter_var($_GET['page']??'1',FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        $body .= co2_projects_page(co2_project_rows(j2_list(),w2_cfg()['businesses'] ?? []),$filter,date('Y-m-d'),$csrf,t2_read(),$requestedPage===false?1:$requestedPage);
+    }
+    co2_frame($body,$em,$csrf,$tab,$preview);
+}
+/* Called only by the existing authenticated admin entry point, never by a public query. */
+if (isset($co2AdminPreview)) {
+    if (!is_array($co2AdminPreview) || session_status() !== PHP_SESSION_ACTIVE || session_name() !== 'wo2_admin' || empty($_SESSION['ok']) || ($_SERVER['REQUEST_METHOD']??'GET') !== 'GET') {
+        http_response_code(403); exit('Invalid preview request.');
+    }
+    header("Content-Security-Policy: frame-ancestors 'none'; form-action 'none'; script-src 'none'; base-uri 'none'");
+    try {
+        $d=t2_read(); $em=$co2AdminPreview['email'];
+        if (!t2_coordinator_active($d,$em)) {http_response_code(404);exit('Coordinator unavailable.');}
+        // Never create, consume, revoke or use the coordinator session. No actual CSRF token is rendered.
+        co2_render($em,'preview-disabled','',$co2AdminPreview);
+    } catch (Throwable $err) {http_response_code(503);exit('Coordinator preview temporarily unavailable.');}
 }
 try {
     if (isset($_GET['tk'])) {
@@ -107,17 +140,5 @@ try {
             $note = s2_duty($em,(string)($_POST['hours'] ?? ''));
         } else { http_response_code(403); exit('Invalid request.'); }
     }
-    $tab = $_GET['tab'] ?? 'projects';
-    if (!is_string($tab) || !in_array($tab,['projects','tasks','support','conversations'],true)) $tab='projects';
-    $body = $note === '' ? '' : '<p class="callout">' . e($note) . '</p>';
-    if ($tab === 'tasks') $body .= t2_worker_page($em,true,$csrf,CO2_URL.'?tab=tasks',false,true,t2_text($_GET['task']??'',32));
-    elseif ($tab === 'conversations') $body .= hc2_inbox_page($em,$csrf,t2_text($_GET['conversation']??'',32));
-    elseif ($tab === 'support') $body .= '<section class="hero"><h1>Customer support</h1><p>Use the approved eStreet channels to coordinate requests. Do not promise availability until an assigned partner confirms.</p></section>' . s2_operator_card($em,CO2_URL.'?tab=support',$csrf);
-    else {
-        $filter = $_GET['filter'] ?? 'active';
-        if (!is_string($filter) || !in_array($filter,['active','today','all'],true)) $filter='active';
-        $requestedPage=filter_var($_GET['page']??'1',FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
-        $body .= co2_projects_page(co2_project_rows(j2_list(),w2_cfg()['businesses'] ?? []),$filter,date('Y-m-d'),$csrf,t2_read(),$requestedPage===false?1:$requestedPage);
-    }
-    co2_frame($body,$em,$csrf,$tab);
+    co2_render($em,$csrf,$note);
 } catch (Throwable $err) { http_response_code(503); exit('Coordinator Portal temporarily unavailable.'); }
