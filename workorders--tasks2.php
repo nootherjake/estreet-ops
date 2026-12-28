@@ -2,7 +2,7 @@
 /** Internal task assignments. No work-order, Stripe, payroll or delivery-partner records are modified. */
 declare(strict_types=1);
 
-const T2_STATUS = ['todo' => 'To do · 未着手', 'doing' => 'In progress · 作業中', 'blocked' => 'Blocked · 保留', 'done' => 'Completed · 完了', 'cancelled' => 'Cancelled · 取消'];
+const T2_STATUS = ['upcoming' => 'Upcoming · 今後', 'todo' => 'To do · 未着手', 'doing' => 'In progress · 作業中', 'blocked' => 'Blocked · 保留', 'done' => 'Completed · 完了', 'cancelled' => 'Cancelled · 取消'];
 const T2_PRIORITY = ['normal' => 'Normal · 通常', 'high' => 'High · 高', 'urgent' => 'Urgent · 緊急'];
 const T2_COOKIE = 'w2task';
 
@@ -160,13 +160,16 @@ function t2_admin_save(array $post): string {
     });
 }
 function t2_admin_status(string $id, string $rev, string $status): string {
-    if (!in_array($status, ['todo', 'cancelled'], true)) return 'Invalid action.';
+    if (!in_array($status, ['todo', 'cancelled', 'upcoming'], true)) return 'Invalid action.';
     return t2_mutate(function (&$d) use ($id, $rev, $status) {
         $t = $d['tasks'][$id] ?? null;
         if (!$t || (string)$t['rev'] !== $rev) return 'Task changed. Reload before editing.';
         $d['tasks'][$id]['status'] = $status;
+        // Park without a deadline. Explicitly starting a parked task makes it due today.
+        if ($status === 'upcoming') $d['tasks'][$id]['due'] = '';
+        elseif ($status === 'todo' && ($t['status'] === 'upcoming' || !t2_valid_date($t['due']))) $d['tasks'][$id]['due'] = date('Y-m-d');
         $d['tasks'][$id]['rev']++; $d['tasks'][$id]['updated_at'] = date('c');
-        return $status === 'cancelled' ? 'Task cancelled.' : 'Task reopened.';
+        return $status === 'upcoming' ? 'Task moved to upcoming.' : ($status === 'cancelled' ? 'Task cancelled.' : 'Task reopened.');
     });
 }
 function t2_worker_save(string $em, bool $support, array $post): bool {
@@ -174,7 +177,7 @@ function t2_worker_save(string $em, bool $support, array $post): bool {
     if (!in_array($status, ['todo', 'doing', 'blocked', 'done'], true) || ($status === 'done' && $result === '')) return false;
     return t2_mutate(function (&$d) use ($em, $support, $id, $status, $result, $post) {
         $t = $d['tasks'][$id] ?? null;
-        if (!t2_access($d, $em, $support) || !$t || $t['assignee'] !== $em || in_array($t['status'], ['cancelled', 'done'], true) || (string)$t['rev'] !== ($post['rev'] ?? null)) return false;
+        if (!t2_access($d, $em, $support) || !$t || $t['assignee'] !== $em || in_array($t['status'], ['cancelled', 'done', 'upcoming'], true) || (string)$t['rev'] !== ($post['rev'] ?? null)) return false;
         $d['tasks'][$id] = array_merge($t, ['status' => $status, 'result' => $result, 'rev' => $t['rev'] + 1, 'updated_at' => date('c')]);
         return true;
     });
@@ -207,15 +210,31 @@ function t2_hidden(array $values): string {
     return $s;
 }
 function t2_badges(array $t): string {
-    $overdue = $t['due'] < date('Y-m-d') && !in_array($t['status'], ['done', 'cancelled'], true);
+    $overdue = $t['due'] !== '' && $t['due'] < date('Y-m-d') && !in_array($t['status'], ['done', 'cancelled', 'upcoming'], true);
     return ui_chip(T2_STATUS[$t['status']], $t['status'] === 'done' ? 'green' : ($t['status'] === 'blocked' ? 'amber' : 'grey'))
         . ' ' . ui_chip(T2_PRIORITY[$t['priority']], $t['priority'] === 'urgent' ? 'red' : ($t['priority'] === 'high' ? 'amber' : 'grey'))
-        . ' ' . ui_chip('Due ' . $t['due'] . ' JST' . ($overdue ? ' · Overdue' : ''), $overdue ? 'red' : 'grey');
+        . ' ' . ui_chip($t['due'] === '' ? 'Not scheduled' : 'Due ' . $t['due'] . ' JST' . ($overdue ? ' · Overdue' : ''), $overdue ? 'red' : 'grey');
 }
-function t2_worker_page(string $em, bool $support, string $csrf, string $url, bool $readOnly = false, bool $compact = false, string $selected = ''): string {
+function t2_task_scope(array $t,string $today):string {
+    if (in_array($t['status'],['done','cancelled'],true)) return 'history';
+    if ($t['status']==='upcoming' || $t['due']>$today) return 'upcoming';
+    return 'today';
+}
+function t2_worker_page(string $em, bool $support, string $csrf, string $url, bool $readOnly = false, bool $compact = false, string $selected = '', string $scope = 'all'): string {
     $tasks = t2_sorted(t2_for_person(t2_read(), $em, $support));
     $s = '<section class="hero"><div class="eyebrow">Internal tasks · タスク</div><h1>My tasks</h1><div class="sub">Your assignments only. · 自分の担当タスクのみ</div></section>';
-    if (!$tasks) return $s . ui_card('list', 'No assignments yet', 'タスクはまだありません', ui_empty('list', 'You are all caught up.'));
+    if ($compact && in_array($scope,['today','upcoming','history'],true)) {
+        $today=date('Y-m-d'); $scopes=['today'=>'Today','upcoming'=>'Upcoming','history'=>'History'];
+        $s.='<nav aria-label="Task views" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">';
+        foreach ($scopes as $k=>$label) {
+            $count=count(array_filter($tasks,fn($t)=>t2_task_scope($t,$today)===$k));
+            $s.='<a class="b'.($scope===$k?' k':'').'" href="'.e($url.'&scope='.$k).'">'.e($label).' · '.$count.'</a>';
+        }
+        $s.='</nav>';
+        $url.='&scope='.$scope;
+        $tasks=array_values(array_filter($tasks,fn($t)=>t2_task_scope($t,$today)===$scope));
+    }
+    if (!$tasks) return $s . ui_card('list', 'No assignments in this view', '', ui_empty('list', 'You are all caught up.'));
     if ($compact && $selected !== '') {
         $matches = array_values(array_filter($tasks, fn($t) => $t['id'] === $selected));
         if ($matches) {
@@ -237,7 +256,7 @@ function t2_worker_page(string $em, bool $support, string $csrf, string $url, bo
     }
     foreach ($tasks as $t) {
         $body = '<p>' . t2_badges($t) . '</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">' . e($t['details']) . '</p>';
-        if ($readOnly || in_array($t['status'], ['done', 'cancelled'], true)) {
+        if ($readOnly || in_array($t['status'], ['done', 'cancelled','upcoming'], true)) {
             $body .= '<h3>Result · 結果</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">' . e($t['result']) . '</p>';
         } else {
             $statuses = array_intersect_key(T2_STATUS, array_flip(['todo','doing','blocked','done']));
@@ -266,8 +285,9 @@ function t2_admin_page(string $url, string $csrf): string {
         $who = $people[$t['assignee']] ?? ($d['accounts'][$t['assignee']]['name'] ?? $t['assignee']);
         $body = '<p>' . t2_badges($t) . '</p><p><b>Assigned to:</b> ' . e($who) . '</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">' . e($t['details']) . '</p><h3>Result</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">' . e($t['result']) . '</p>';
         $body .= '<details><summary>Edit task</summary>' . t2_admin_form($url, $csrf, $people, $t) . '</details>';
-        $status = in_array($t['status'], ['done','cancelled'], true) ? 'todo' : 'cancelled';
-        $body .= '<form method="post" action="' . e($url) . '">' . t2_hidden(['act'=>'task_admin_status','csrf'=>$csrf,'id'=>$t['id'],'rev'=>$t['rev'],'status'=>$status]) . '<button class="b">' . ($status === 'todo' ? 'Reopen' : 'Cancel task') . '</button></form>';
+        $status = in_array($t['status'], ['done','cancelled','upcoming'], true) ? 'todo' : 'cancelled';
+        $body .= '<form method="post" action="' . e($url) . '">' . t2_hidden(['act'=>'task_admin_status','csrf'=>$csrf,'id'=>$t['id'],'rev'=>$t['rev'],'status'=>$status]) . '<button class="b">' . ($status === 'todo' ? ($t['status']==='upcoming'?'Start today':'Reopen') : 'Cancel task') . '</button></form>';
+        if (!in_array($t['status'],['done','upcoming'],true)) $body .= '<form method="post" action="' . e($url) . '">' . t2_hidden(['act'=>'task_admin_status','csrf'=>$csrf,'id'=>$t['id'],'rev'=>$t['rev'],'status'=>'upcoming']) . '<button class="b">Move to upcoming</button></form>';
         $s .= ui_card('list', $t['title'], 'Updated ' . e(substr($t['updated_at'], 0, 10)), $body);
     }
     return $s;

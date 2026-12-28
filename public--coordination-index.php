@@ -58,7 +58,11 @@ function co2_render(string $em,string $csrf,string $note='',?array $preview=null
     $tab = $_GET['tab'] ?? 'projects';
     if (!is_string($tab) || !in_array($tab,['projects','tasks','support','conversations'],true)) $tab='projects';
     $body = $note === '' ? '' : '<p class="callout">' . e($note) . '</p>';
-    if ($tab === 'tasks') $body .= t2_worker_page($em,true,$csrf,CO2_URL.'?tab=tasks',false,true,t2_text($_GET['task']??'',32));
+    if ($tab === 'tasks') {
+        $scope=t2_text($_GET['scope']??'today',16);
+        if (!in_array($scope,['today','upcoming','history'],true)) $scope='today';
+        $body .= t2_worker_page($em,true,$csrf,CO2_URL.'?tab=tasks',false,true,t2_text($_GET['task']??'',32),$scope);
+    }
     elseif ($tab === 'conversations') $body .= hc2_inbox_page($em,$csrf,t2_text($_GET['conversation']??'',32));
     elseif ($tab === 'support') $body .= '<section class="hero"><h1>Customer support</h1><p>Use the approved eStreet channels to coordinate requests. Do not promise availability until an assigned partner confirms.</p></section>' . s2_operator_card($em,CO2_URL.'?tab=support',$csrf);
     else {
