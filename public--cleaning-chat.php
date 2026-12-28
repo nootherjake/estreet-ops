@@ -282,7 +282,7 @@ for ($loop = 0; $loop < 5; $loop++) {
                 $r = tool_submit($inp, $sid, $lang);
                 if (!empty($r['saved'])) {
                     $submitted = true;
-                    if (function_exists('hc2_create')) try {
+                    if (function_exists('hc2_create') && ($in['supports_handoff'] ?? false) === true) try {
                         // Server creates a capability only after a saved handover. Never pass its token to the AI.
                         $handoff = hc2_create(['reference'=>$r['reference']??'', 'name'=>$inp['name']??'', 'contact'=>$inp['contact']??'', 'service'=>$inp['service']??'', 'summary'=>$inp['summary']??''], $in['messages'], $lang, $sid);
                     } catch (Throwable $err) { $handoff = null; }

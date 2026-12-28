@@ -18,7 +18,7 @@ const calls=[];vm.createContext(ctx);vm.runInContext(code,ctx);
 const flush=()=>new Promise(r=>setImmediate(r));
 (async()=>{
  ctx.send('Please connect me');
- assert.equal(xhr.length,1);assert.equal(xhr[0].url,'/AI');
+ assert.equal(xhr.length,1);assert.equal(xhr[0].url,'/AI');assert.equal(xhr[0].sent.supports_handoff,true,'feature-capable client explicitly opts into handover');
  xhr[0].status=200;xhr[0].responseText=JSON.stringify({ok:true,reply:'Team will help here',submitted:true,handoff:{id:'b'.repeat(32),token:'c'.repeat(64),cursor:1}});xhr[0].onload();
  assert.equal(ctx.handoff.state,'waiting');assert.equal(events.length,2);
  apiResponses.push({ok:true,seq:2},{ok:true,state:'human',messages:[{seq:3,text:'Hello from the coordinator'}],cursor:3});
