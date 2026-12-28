@@ -26,7 +26,23 @@ function co2_frame(string $body, ?string $em = null, string $csrf = '', string $
     $bar .= '</div></header>';
     $nav = '';
     if ($em !== null) foreach (['projects'=>'Projects', 'tasks'=>'My tasks', 'conversations'=>'Conversations', 'support'=>'Support'] as $k=>$title) $nav .= '<a class="b' . ($tab === $k ? ' k' : '') . '" href="/coordination/?tab=' . $k . '"' . ($tab === $k ? ' aria-current="page"' : '') . '>' . e($title) . '</a> ';
-    echo ui_head('eStreet! Coordinator Portal') . '<body>' . $bar . '<main class="wrap fade-in">' . ($nav === '' ? '' : '<nav aria-label="Coordinator navigation" style="display:flex;gap:8px;flex-wrap:wrap;margin:16px 0">' . $nav . '</nav>') . $body . '</main></body></html>'; exit;
+    $css = $tab === 'projects' ? <<<'CSS'
+.co2-projects-wrap{max-width:1440px}
+.co2-project-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start}
+.co2-project-grid .card{min-width:0;margin:0;overflow-wrap:anywhere}
+.co2-project-grid .card-h{padding:14px 14px 0;align-items:flex-start}
+.co2-project-grid .card-b{padding:10px 14px 14px}
+.co2-project-grid .card-b p{margin:8px 0}
+.co2-project-grid .card-b details summary{cursor:pointer;font-weight:650;margin:10px 0}
+.co2-project-range{margin:8px 0 12px;scroll-margin-top:86px}
+.co2-pagination{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:22px 0}
+.co2-projects-wrap>nav .b{width:auto;flex:0 1 auto;margin:0}
+@media(max-width:1100px){.co2-project-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:850px){.co2-project-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.co2-project-grid{grid-template-columns:minmax(0,1fr)}}
+CSS
+    : '';
+    echo ui_head('eStreet! Coordinator Portal',$css) . '<body>' . $bar . '<main class="wrap fade-in'.($tab==='projects'?' co2-projects-wrap':'').'">' . ($nav === '' ? '' : '<nav aria-label="Coordinator navigation" style="display:flex;gap:8px;flex-wrap:wrap;margin:16px 0">' . $nav . '</nav>') . $body . '</main></body></html>'; exit;
 }
 function co2_login_message(string $note = ''): never {
     co2_frame('<section class="hero"><div class="eyebrow">Independent service coordination</div><h1>Coordinator Portal</h1><div class="sub">Projects, assigned partners, tasks and customer support.</div></section>'
@@ -100,7 +116,8 @@ try {
     else {
         $filter = $_GET['filter'] ?? 'active';
         if (!is_string($filter) || !in_array($filter,['active','today','all'],true)) $filter='active';
-        $body .= co2_projects_page(co2_project_rows(j2_list(),w2_cfg()['businesses'] ?? []),$filter,date('Y-m-d'),$csrf,t2_read());
+        $requestedPage=filter_var($_GET['page']??'1',FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        $body .= co2_projects_page(co2_project_rows(j2_list(),w2_cfg()['businesses'] ?? []),$filter,date('Y-m-d'),$csrf,t2_read(),$requestedPage===false?1:$requestedPage);
     }
     co2_frame($body,$em,$csrf,$tab);
 } catch (Throwable $err) { http_response_code(503); exit('Coordinator Portal temporarily unavailable.'); }
