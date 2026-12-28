@@ -94,7 +94,7 @@ try {
     $tab = $_GET['tab'] ?? 'projects';
     if (!is_string($tab) || !in_array($tab,['projects','tasks','support','conversations'],true)) $tab='projects';
     $body = $note === '' ? '' : '<p class="callout">' . e($note) . '</p>';
-    if ($tab === 'tasks') $body .= t2_worker_page($em,true,$csrf,CO2_URL.'?tab=tasks');
+    if ($tab === 'tasks') $body .= t2_worker_page($em,true,$csrf,CO2_URL.'?tab=tasks',false,true,t2_text($_GET['task']??'',32));
     elseif ($tab === 'conversations') $body .= hc2_inbox_page($em,$csrf,t2_text($_GET['conversation']??'',32));
     elseif ($tab === 'support') $body .= '<section class="hero"><h1>Customer support</h1><p>Use the approved eStreet channels to coordinate requests. Do not promise availability until an assigned partner confirms.</p></section>' . s2_operator_card($em,CO2_URL.'?tab=support',$csrf);
     else {
