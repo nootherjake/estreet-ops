@@ -62,15 +62,34 @@ function co2_project_notes(array $d,string $code):string {
     }
     return $s===''?'<p class="muted">No coordination notes yet.</p>':$s;
 }
-function co2_projects_page(array $rows,string $filter,string $today,string $csrf='',array $d=[]): string {
+const CO2_PROJECT_PAGE_SIZE = 16;
+function co2_project_page_url(string $filter,int $page):string {
+    return '/coordination/?tab=projects&amp;filter='.e($filter).'&amp;page='.$page.'#projects-grid';
+}
+function co2_projects_pager(string $filter,int $page,int $pages):string {
+    if ($pages <= 1) return '';
+    $s='<nav class="co2-pagination" aria-label="Project pages">';
+    if ($page > 1) $s.='<a class="b w sm" rel="prev" href="'.co2_project_page_url($filter,$page-1).'">← Previous</a>';
+    $s.='<span class="muted">Page '.$page.' of '.$pages.'</span>';
+    if ($page < $pages) $s.='<a class="b k sm" rel="next" href="'.co2_project_page_url($filter,$page+1).'">Next →</a>';
+    return $s.'</nav>';
+}
+function co2_projects_page(array $rows,string $filter,string $today,string $csrf='',array $d=[],int $page=1): string {
     $open = count(array_filter($rows,fn($r)=>$r['active'])); $unassigned = count(array_filter($rows,fn($r)=>$r['unassigned']));
     $s = '<section class="hero"><div class="eyebrow">Operations coordination · 案件調整</div><h1>Projects</h1><div class="sub">Live eStreet project and partner assignment status</div><div class="kpis"><div class="kp"><b>'.count($rows).'</b><span>All projects</span></div><div class="kp"><b>'.$open.'</b><span>Active</span></div><div class="kp"><b>'.$unassigned.'</b><span>Awaiting partner</span></div></div></section>';
     $s .= '<nav aria-label="Project filter" style="display:flex;gap:8px;flex-wrap:wrap;margin:15px 0">';
     foreach (['active'=>'Active','today'=>'Today','all'=>'All projects'] as $key=>$title) $s .= '<a class="b'.($filter===$key?' k':'').'" href="/coordination/?tab=projects&amp;filter='.$key.'">'.e($title).'</a>';
     $s .= '</nav>';
     $visible = array_filter($rows,fn($r)=>$filter==='all'||($filter==='today'&&$r['day']===$today)||($filter==='active'&&$r['active']));
-    usort($visible,fn($a,$b)=>[!$a['unassigned'],$a['day']?:'9999',$a['time'],$a['code']] <=> [!$b['unassigned'],$b['day']?:'9999',$b['time'],$b['code']]);
+    usort($visible,fn($a,$b)=>[$a['day']?:'9999',$a['time']?:'99:99',$a['code']] <=> [$b['day']?:'9999',$b['time']?:'99:99',$b['code']]);
     if (!$visible) return $s . ui_card('briefcase','No projects in this view','',ui_empty('list','Nothing to coordinate here.'));
+    $total=count($visible);
+    $pages=(int)ceil($total/CO2_PROJECT_PAGE_SIZE);
+    $page=max(1,min($pages,$page));
+    $offset=($page-1)*CO2_PROJECT_PAGE_SIZE;
+    $visible=array_slice($visible,$offset,CO2_PROJECT_PAGE_SIZE);
+    $s.='<div id="projects-grid" class="co2-project-range muted">Showing '.($offset+1).'–'.($offset+count($visible)).' of '.$total.' projects · Date ↑</div>';
+    $s.='<div class="co2-project-grid">';
     foreach ($visible as $r) {
         $body = '<p>'.ui_chip($r['state'],$r['unassigned']?'amber':($r['active']?'blue':'grey')).'</p><p><b>When:</b> '.e(trim($r['day'].' '.$r['time'])?:'Not scheduled').' JST</p><p><b>Area:</b> '.e($r['area']?:'Not recorded').'</p>'
           .'<p><b>Assigned partner:</b> '.e($r['lead']?:'Not yet assigned').'</p>';
@@ -80,12 +99,12 @@ function co2_projects_page(array $rows,string $filter,string $today,string $csrf
              .'<h3>Assigned partner</h3>'.co2_contact_html('partner',$r['partner_contact'])
              .'<p><a class="b" href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">Open eStreet LINE Official for chat / video calls</a></p><p class="muted">Use approved eStreet channels only; LINE operator access and call availability must be confirmed. Never promise a new time or price without agreement.</p>'
              .'<h3>Field instructions / coordination notes</h3>'.co2_project_notes($d,$r['code']);
-          if($csrf!=='')$body.='<form method="post" action="/coordination/?tab=projects"><input type="hidden" name="act" value="project_note"><input type="hidden" name="csrf" value="'.e($csrf).'"><input type="hidden" name="job" value="'.e($r['code']).'"><label>New coordination note<textarea name="note" maxlength="1200" rows="3" required></textarea></label><button class="k">Save note</button></form>';
+          if($csrf!=='')$body.='<form method="post" action="'.co2_project_page_url($filter,$page).'"><input type="hidden" name="act" value="project_note"><input type="hidden" name="csrf" value="'.e($csrf).'"><input type="hidden" name="job" value="'.e($r['code']).'"><label>New coordination note<textarea name="note" maxlength="1200" rows="3" required></textarea></label><button class="k">Save note</button></form>';
           $body.='</details>';
         }
-        $s .= ui_card('briefcase',$r['code'].' · '.$r['service'],'Operational project summary',$body);
+        $s .= ui_card('briefcase',$r['code'].' · '.$r['service'],'',$body,'co2-project-card');
     }
-    return $s;
+    return $s.'</div>'.co2_projects_pager($filter,$page,$pages);
 }
 function co2_allow_login(string $email): bool {
     return t2_mutate(function (&$d) use ($email) {
