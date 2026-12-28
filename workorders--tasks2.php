@@ -212,10 +212,29 @@ function t2_badges(array $t): string {
         . ' ' . ui_chip(T2_PRIORITY[$t['priority']], $t['priority'] === 'urgent' ? 'red' : ($t['priority'] === 'high' ? 'amber' : 'grey'))
         . ' ' . ui_chip('Due ' . $t['due'] . ' JST' . ($overdue ? ' · Overdue' : ''), $overdue ? 'red' : 'grey');
 }
-function t2_worker_page(string $em, bool $support, string $csrf, string $url, bool $readOnly = false): string {
+function t2_worker_page(string $em, bool $support, string $csrf, string $url, bool $readOnly = false, bool $compact = false, string $selected = ''): string {
     $tasks = t2_sorted(t2_for_person(t2_read(), $em, $support));
     $s = '<section class="hero"><div class="eyebrow">Internal tasks · タスク</div><h1>My tasks</h1><div class="sub">Your assignments only. · 自分の担当タスクのみ</div></section>';
     if (!$tasks) return $s . ui_card('list', 'No assignments yet', 'タスクはまだありません', ui_empty('list', 'You are all caught up.'));
+    if ($compact && $selected !== '') {
+        $matches = array_values(array_filter($tasks, fn($t) => $t['id'] === $selected));
+        if ($matches) {
+            $tasks = $matches;
+            $s = '<p><a class="b" href="' . e($url) . '">← Back to tasks · タスク一覧へ</a></p>';
+            $url .= '&task=' . rawurlencode($selected);
+        } else {
+            $selected = '';
+            $s .= '<p class="callout">This task is unavailable. Please choose from your assignments below.</p>';
+        }
+    }
+    if ($compact && $selected === '') {
+        foreach ($tasks as $t) {
+            $href = $url . '&task=' . rawurlencode($t['id']);
+            $body = '<p>' . t2_badges($t) . '</p><a class="b" href="' . e($href) . '" aria-label="' . e('Open task: ' . $t['title']) . '">Open task →</a>';
+            $s .= ui_card('list', $t['title'], 'Updated ' . e(substr($t['updated_at'], 0, 10)), $body);
+        }
+        return $s;
+    }
     foreach ($tasks as $t) {
         $body = '<p>' . t2_badges($t) . '</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">' . e($t['details']) . '</p>';
         if ($readOnly || in_array($t['status'], ['done', 'cancelled'], true)) {
