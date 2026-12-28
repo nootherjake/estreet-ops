@@ -8,6 +8,7 @@ declare(strict_types=1);
 require dirname(__DIR__, 2) . '/workorders/lib2.php';
 require_once dirname(__DIR__, 2) . '/workorders/cs2.php';
 require_once dirname(__DIR__, 2) . '/workorders/tasks2.php';
+if (is_file(dirname(__DIR__, 2) . '/workorders/coordination2.php')) require_once dirname(__DIR__, 2) . '/workorders/coordination2.php';
 header('X-Robots-Tag: noindex, nofollow');
 header('Referrer-Policy: same-origin');
 header('X-Frame-Options: DENY');
@@ -120,7 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $email = t2_email($_POST['email'] ?? '');
         try {
             $r = match ($act) {
-                'task_account_create' => t2_add_account($email, t2_text($_POST['name'] ?? '', 120)),
+                'task_account_create' => t2_add_account($email, t2_text($_POST['name'] ?? '', 120), t2_text($_POST['role'] ?? 'task', 20)),
                 'task_account_toggle' => t2_toggle_account($email, ($_POST['active'] ?? '') === '1'),
                 'task_admin_save' => t2_admin_save($_POST),
                 'task_admin_status' => t2_admin_status(t2_text($_POST['id'] ?? '', 32), t2_text($_POST['rev'] ?? '', 20), t2_text($_POST['status'] ?? '', 20)),
@@ -501,7 +502,7 @@ if (isset($_GET['job']) && ($j = j2_load((string)$_GET['job']))) {
         . '<div><div class="muted">Travel</div><select name="travel_mode"><option value="none"' . ($tm === 'none' ? ' selected' : '') . '>Included in the pay</option><option value="fixed"' . ($tm === 'fixed' ? ' selected' : '') . '>Fixed amount</option><option value="actual"' . ($tm === 'actual' ? ' selected' : '') . '>Actual fare (they enter it)</option></select><div class="muted">Fixed travel amount (¥), if fixed</div><input type="number" name="travel_amount" min="0" value="' . e((string)($j['travel']['amount'] ?? 0)) . '" placeholder="Fixed amount (¥)"></div></div>'
         . '<h3 class="sec">Notes and customer contact</h3><div class="muted">Note to the partner (optional)</div><textarea name="partner_note" rows="2">' . e($j['partner_note']) . '</textarea>'
         . '<div class="muted">Customer email (for booking confirmation, reminder and photo report)</div><input type="email" name="cust_email" value="' . e($j['cust_email'] ?? '') . '" placeholder="customer@example.com">'
-        . '<div class="muted">Customer phone (only you see this)</div><input type="tel" name="cust_phone" value="' . e($j['cust_phone'] ?? '') . '" placeholder="090-1234-5678">' . j2_text_buttons($j['cust_phone'] ?? '')
+        . '<div class="muted">Customer phone (owner and authorized live-project coordinators only)</div><input type="tel" name="cust_phone" value="' . e($j['cust_phone'] ?? '') . '" placeholder="090-1234-5678">' . j2_text_buttons($j['cust_phone'] ?? '')
         . ($j['status'] === 'draft' ? '<label style="display:block;margin:8px 0"><input type="checkbox" name="notify_customer" value="1"' . (c2_sent($j, 'booked') ? '' : ' checked') . '> Also email the customer a booking confirmation</label>' : '')
         . (in_array($j['status'], ['open', 'assigned', 'in_progress', 'paused'], true) ? '<div class="muted">Message about this change (sent with the update)</div><textarea name="note" rows="2"></textarea>' : '')
         . '<div class="savebar">' . ($j['status'] === 'draft' ? '<button class="g" name="act" value="save_send">Save and send to partners</button>' : '') . '<button class="k" name="act" value="save">Save' . (in_array($j['status'], ['open', 'assigned', 'in_progress', 'paused'], true) ? ' (and notify if changed)' : '') . '</button></div></form>';
@@ -588,7 +589,8 @@ if (isset($_GET['job']) && ($j = j2_load((string)$_GET['job']))) {
         . $teamCard
         . ui_card('receipt', 'Expenses', '', ($ex ? '<table class="l">' . $ex . '</table>' : ui_empty('receipt', 'None.')) . (!in_array($j['status'], ['paid', 'cancelled'], true) ? '<details style="margin-top:10px"><summary>Add an expense (approved)</summary><form method="post" class="inline" style="margin-top:8px">' . hid(['act' => 'expense_add', 'code' => $code]) . '<input type="text" name="what" placeholder="Supplies" style="width:160px"><input type="number" name="amount" min="1" placeholder="¥" style="width:110px"><button class="sm k">Add</button></form></details>' : ''), 'c-amber')
         . (function_exists('adj_admin_card') ? adj_admin_card($j, $code) : '')
-        . ui_card('chat', 'Partner replies', '', $resp ? '<table class="l">' . $resp . '</table>' : ui_empty('chat', 'None yet.'));
+        . (function_exists('co2_project_notes') ? ui_card('list','Coordinator field notes','',co2_project_notes(t2_read(),$code)) : '')
+         . ui_card('chat', 'Partner replies', '', $resp ? '<table class="l">' . $resp . '</table>' : ui_empty('chat', 'None yet.'));
     shell3($fl . $head . '<div class="cols"><div>' . $main . '</div><div class="aside">' . $aside . '</div></div>', 'Project ' . $code);
 }
 

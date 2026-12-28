@@ -49,23 +49,27 @@ function t2_valid_date(string $date): bool {
 function t2_account_active(array $d, string $em): bool {
     return !empty($d['accounts'][$em]['active']) && p2_by_login($em) === null;
 }
+function t2_coordinator_active(array $d, string $em): bool {
+    return t2_account_active($d, $em) && ($d['accounts'][$em]['role'] ?? 'task') === 'coordinator';
+}
 function t2_people(array $d): array {
     $o = [];
     foreach (p2_all() as $em => $p) $o[$em] = ($p['name'] ?? $em) . ' (delivery partner)';
-    foreach ($d['accounts'] as $em => $p) if (t2_account_active($d, $em)) $o[$em] = ($p['name'] ?? $em) . ' (task only)';
+    foreach ($d['accounts'] as $em => $p) if (t2_account_active($d, $em)) $o[$em] = ($p['name'] ?? $em) . (($p['role'] ?? 'task') === 'coordinator' ? ' (coordinator)' : ' (task only)');
     asort($o, SORT_NATURAL | SORT_FLAG_CASE);
     return $o;
 }
 function t2_access(array $d, string $em, bool $support): bool {
     return $support ? t2_account_active($d, $em) : p2_get($em) !== null;
 }
-function t2_add_account(string $email, string $name): string {
+function t2_add_account(string $email, string $name, string $role = 'task'): string {
+    if (!in_array($role, ['task','coordinator'], true)) return 'Invalid account role.';
     $email = t2_email($email); $name = t2_text($name, 120);
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $name === '') return 'Enter a valid email and name.';
-    return t2_mutate(function (&$d) use ($email, $name) {
+    return t2_mutate(function (&$d) use ($email, $name, $role) {
         if (p2_by_login($email) !== null || isset($d['accounts'][$email])) return 'This email is already registered.';
-        $d['accounts'][$email] = ['name' => $name, 'active' => true, 'created_at' => date('c')];
-        return 'Task-only account created. They can request a sign-in link from the partner login page.';
+        $d['accounts'][$email] = ['name' => $name, 'active' => true, 'role' => $role, 'created_at' => date('c')];
+        return $role === 'coordinator' ? 'Coordinator account created. They can request a sign-in link at /coordination/.' : 'Task-only account created. They can request a sign-in link from the partner login page.';
     });
 }
 function t2_toggle_account(string $email, bool $active): string {
@@ -91,12 +95,12 @@ function t2_issue_link(string $email): ?string {
         return $token;
     });
 }
-function t2_consume_link(string $token): ?string {
+function t2_consume_link(string $token, bool $coordOnly = false): ?string {
     if (!preg_match('/^[a-f0-9]{64}$/D', $token)) return null;
-    return t2_mutate(function (&$d) use ($token) {
+    return t2_mutate(function (&$d) use ($token, $coordOnly) {
         t2_prune($d);
         $key = hash('sha256', $token); $t = $d['tokens'][$key] ?? [];
-        if (($t['kind'] ?? '') !== 'login' || !t2_account_active($d, $t['email'] ?? '')) return null;
+        if (($t['kind'] ?? '') !== 'login' || !t2_account_active($d, $t['email'] ?? '') || ($coordOnly && !t2_coordinator_active($d, $t['email'] ?? ''))) return null;
         unset($d['tokens'][$key]);
         $session = bin2hex(random_bytes(32));
         $d['tokens'][hash('sha256', $session)] = ['email' => $t['email'], 'kind' => 'session', 'expires' => time() + 7 * 86400];
@@ -120,7 +124,8 @@ function t2_send_login(string $email): void {
     if (!t2_account_active(t2_read(), $email)) return;
     $token = t2_issue_link($email);
     if ($token === null) return;
-    $link = w2_cfg()['portal_url'] . '?tk=' . rawurlencode($token);
+    $coord = t2_coordinator_active(t2_read(), $email);
+    $link = ($coord ? 'https://estreet.jp/coordination/' : w2_cfg()['portal_url']) . '?tk=' . rawurlencode($token);
     // No assignment content or client information is sent by email.
     $html = '<p>Sign in to your eStreet tasks. This link expires in 30 minutes and can only be used once.</p><p><a href="' . e($link) . '">Open Tasks · タスクを開く</a></p>';
     w2_mail($email, 'Sign in to eStreet! Tasks / ログイン', $html, "Open your assigned tasks:\n$link\nOne use, 30 minutes.", [], '', 'eStreet! Tasks');
@@ -221,12 +226,12 @@ function t2_admin_page(string $url, string $csrf): string {
     $d = t2_read(); $people = t2_people($d);
     $s = '<h1>Tasks</h1><p class="muted">Internal assignments are separate from projects, customer records and payouts.</p>';
     $accountForm = '<form method="post" action="' . e($url) . '">' . t2_hidden(['act'=>'task_account_create','csrf'=>$csrf])
-        . '<label>Name<input type="text" name="name" maxlength="120" required></label><label>Email<input type="email" name="email" maxlength="254" required></label><button class="k">Add task-only account</button></form>';
+        . '<label>Name<input type="text" name="name" maxlength="120" required></label><label>Email<input type="email" name="email" maxlength="254" required></label><label>Access role<select name="role"><option value="task">Assigned tasks only</option><option value="coordinator">Operations coordinator (eStreet projects + assigned tasks)</option></select></label><button class="k">Add account</button></form>';
     foreach ($d['accounts'] as $em => $p) {
         $active = !empty($p['active']);
-        $accountForm .= '<div class="card p" style="margin-top:8px"><b>' . e($p['name']) . '</b><p class="muted" style="overflow-wrap:anywhere">' . e($em) . ' · ' . ($active ? 'Enabled' : 'Disabled') . '</p><form method="post" action="' . e($url) . '">' . t2_hidden(['act'=>'task_account_toggle','csrf'=>$csrf,'email'=>$em,'active'=>$active?'0':'1']) . '<button class="b">' . ($active ? 'Disable access' : 'Enable access') . '</button></form></div>';
+        $accountForm .= '<div class="card p" style="margin-top:8px"><b>' . e($p['name']) . '</b><p class="muted" style="overflow-wrap:anywhere">' . e($em) . ' · ' . ($active ? 'Enabled' : 'Disabled') . ' · ' . (($p['role'] ?? 'task') === 'coordinator' ? 'Coordinator' : 'Task only') . '</p><form method="post" action="' . e($url) . '">' . t2_hidden(['act'=>'task_account_toggle','csrf'=>$csrf,'email'=>$em,'active'=>$active?'0':'1']) . '<button class="b">' . ($active ? 'Disable access' : 'Enable access') . '</button></form></div>';
     }
-    $s .= ui_card('users', 'Task-only accounts', 'No access to delivery projects, expenses or payouts', $accountForm);
+    $s .= ui_card('users', 'Independent coordinator and task accounts', 'Coordinator access is read-only for eStreet projects. No expenses or payouts.', $accountForm);
     if ($people) $s .= ui_card('plus', 'Assign a task', 'Deadline is Japan time', t2_admin_form($url, $csrf, $people));
     else $s .= '<p>Add a task-only account before assigning a task.</p>';
     foreach (t2_sorted(array_values($d['tasks'])) as $t) {
