@@ -7,7 +7,8 @@ require_once dirname(__DIR__, 2) . '/workorders/coordination2.php';
 require_once dirname(__DIR__, 2) . '/workorders/chatbridge2.php';
 require_once dirname(__DIR__, 2) . '/workorders/chatbridgeui2.php';
 header('X-Robots-Tag: noindex, nofollow');
-header('Referrer-Policy: no-referrer');
+// Keep origin-only referrers for same-origin POST verification; no token path/query is disclosed.
+header('Referrer-Policy: strict-origin');
 header('X-Frame-Options: DENY');
 header('Cache-Control: no-store, private');
 header('Content-Security-Policy: frame-ancestors \'none\'; form-action \'self\'; base-uri \'none\'');
@@ -39,6 +40,7 @@ try {
         // Prevent overlapping delivery-partner/admin view identities within this portal session.
         setcookie('w2p','',['expires'=>time()-3600,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax']);
         setcookie('w2v','',['expires'=>time()-3600,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax']);
+        header('Referrer-Policy: no-referrer');
         t2_cookie($session, time()+7*86400); co2_redirect();
     }
     $token = t2_text($_COOKIE[T2_COOKIE] ?? '',64);
