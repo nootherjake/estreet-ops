@@ -185,7 +185,15 @@ function t2_for_person(array $d, string $em, bool $support): array {
 }
 function t2_sorted(array $tasks): array {
     $rank = ['urgent' => 0, 'high' => 1, 'normal' => 2];
-    usort($tasks, fn($a, $b) => [in_array($a['status'], ['cancelled','done'], true), $rank[$a['priority']] ?? 3, $a['due'], $a['created_at']] <=> [in_array($b['status'], ['cancelled','done'], true), $rank[$b['priority']] ?? 3, $b['due'], $b['created_at']]);
+    usort($tasks, function ($a, $b) use ($rank) {
+        $groupA = [in_array($a['status'], ['cancelled','done'], true), $rank[$a['priority']] ?? 3];
+        $groupB = [in_array($b['status'], ['cancelled','done'], true), $rank[$b['priority']] ?? 3];
+        return ($groupA <=> $groupB)
+            ?: strcmp($b['created_at'] ?? '', $a['created_at'] ?? '')
+            ?: strcmp($b['updated_at'] ?? '', $a['updated_at'] ?? '')
+            ?: strcmp($a['due'] ?? '', $b['due'] ?? '')
+            ?: strcmp($a['id'] ?? '', $b['id'] ?? '');
+    });
     return $tasks;
 }
 function t2_options(array $values, string $selected): string {
