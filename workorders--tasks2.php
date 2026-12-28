@@ -268,6 +268,34 @@ function t2_worker_page(string $em, bool $support, string $csrf, string $url, bo
     }
     return $s;
 }
+/** Explicit admin selection, stored privately; an empty owner disables automatic offers. */
+function t2_dispatch_settings(array $d):array {
+    $cfg=$d['dispatch_settings']??[];
+    $em=t2_email($cfg['operator']??'');
+    $active=$em!==''&&t2_coordinator_active($d,$em);
+    return ['operator'=>$active?$em:'','enabled_at'=>$active&&is_int($cfg['enabled_at']??null)?$cfg['enabled_at']:0,
+        'auto_offer'=>$active&&!empty($cfg['auto_offer'])];
+}
+function t2_dispatch_save(array $post):string {
+    $em=t2_email($post['operator']??'');
+    $auto=($post['auto_offer']??'')==='1';
+    return t2_mutate(function(&$d)use($em,$auto){
+        if($em!==''&&!t2_coordinator_active($d,$em))return 'Select an active coordinator.';
+        if($em===''&&$auto)return 'Choose an escalation coordinator before enabling offers.';
+        $previous=t2_dispatch_settings($d);
+        $d['dispatch_settings']=['operator'=>$em,'auto_offer'=>$auto,'enabled_at'=>$em===''?0:($previous['operator']===$em&&$previous['enabled_at']>0&&$previous['auto_offer']===$auto?$previous['enabled_at']:time())];
+        return 'Express dispatch settings saved.';
+    });
+}
+function t2_dispatch_card(array $d,string $url,string $csrf):string {
+    $cfg=t2_dispatch_settings($d);$opts='<option value="">Admin only (automatic offers off)</option>';
+    foreach($d['accounts'] as $em=>$p)if(t2_coordinator_active($d,$em))$opts.='<option value="'.e($em).'"'.($cfg['operator']===$em?' selected':'').'>'.e($p['name']??$em).'</option>';
+    return ui_card('phone','Express dispatch escalation','One urgent task per new unmatched express booking',
+        '<form method="post" action="'.e($url).'">'.t2_hidden(['act'=>'task_dispatch_save','csrf'=>$csrf]).
+        '<label>Escalation coordinator<select name="operator">'.$opts.'</select></label>'.
+        '<label><input type="checkbox" name="auto_offer" value="1"'.($cfg['auto_offer']?' checked':'').'> Automatically offer Express 1R/1K, paid ¥23,650, for ¥11,000 including travel, only to qualified calendar-available partners.</label>'.
+        '<p class="muted">No eligible partner or no approved price: escalate by five minutes. If offers are sent but no partner accepts: escalate at ten minutes. Other prices require admin approval. New bookings only; existing payment capture unchanged.</p><button class="k">Save dispatch settings</button></form>');
+}
 function t2_admin_page(string $url, string $csrf): string {
     $d = t2_read(); $people = t2_people($d);
     $s = '<h1>Tasks</h1><p class="muted">Internal assignments are separate from projects, customer records and payouts.</p>';
@@ -279,6 +307,7 @@ function t2_admin_page(string $url, string $csrf): string {
         $accountForm .= '<div class="card p" style="margin-top:8px"><b>' . e($p['name']) . '</b><p class="muted" style="overflow-wrap:anywhere">' . e($em) . ' · ' . ($active ? 'Enabled' : 'Disabled') . ' · ' . (($p['role'] ?? 'task') === 'coordinator' ? 'Coordinator' : 'Task only') . '</p><form method="post" action="' . e($url) . '">' . t2_hidden(['act'=>'task_account_toggle','csrf'=>$csrf,'email'=>$em,'active'=>$active?'0':'1']) . '<button class="b">' . ($active ? 'Disable access' : 'Enable access') . '</button></form>' . $preview . '</div>';
     }
     $s .= ui_card('users', 'Independent coordinator and task accounts', 'Coordinator access is read-only for eStreet projects. No expenses or payouts.', $accountForm);
+    $s .= t2_dispatch_card($d,$url,$csrf);
     if ($people) $s .= ui_card('plus', 'Assign a task', 'Deadline is Japan time', t2_admin_form($url, $csrf, $people));
     else $s .= '<p>Add a task-only account before assigning a task.</p>';
     foreach (t2_sorted(array_values($d['tasks'])) as $t) {
